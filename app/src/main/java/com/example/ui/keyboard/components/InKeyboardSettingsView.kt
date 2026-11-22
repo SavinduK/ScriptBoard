@@ -93,6 +93,7 @@ fun InKeyboardSettingsView(
     val holdForSymbolsEnabled by keyboardPrefs.holdForSymbolsEnabled.collectAsState()
     val autoSuggestEnabled by keyboardPrefs.autoSuggestEnabled.collectAsState()
     val autoCapitalizationEnabled by keyboardPrefs.autoCapitalizationEnabled.collectAsState()
+    val dynamicTouchZonesEnabled by keyboardPrefs.dynamicTouchZonesEnabled.collectAsState()
     val keyFontSize by keyboardPrefs.keyFontSize.collectAsState()
     val altKeyFontSize by keyboardPrefs.altKeyFontSize.collectAsState()
     val hideOnPhysicalKeyboard by keyboardPrefs.hideOnPhysicalKeyboard.collectAsState()
@@ -602,6 +603,19 @@ fun InKeyboardSettingsView(
                             onCheckedChange = { keyboardPrefs.setAutoSuggestEnabled(it) },
                             colors = colors,
                             testTag = "switch_auto_suggest_inline"
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // Dynamic Touch Zones
+                        SettingToggleRow(
+                            icon = Icons.Default.Tune,
+                            title = "Dynamic Touch Zones",
+                            subtitle = "Expand invisible hit areas of likely next letters",
+                            checked = dynamicTouchZonesEnabled,
+                            onCheckedChange = { keyboardPrefs.setDynamicTouchZonesEnabled(it) },
+                            colors = colors,
+                            testTag = "switch_dynamic_touch_zones_inline"
                         )
 
 

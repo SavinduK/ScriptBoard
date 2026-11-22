@@ -22,17 +22,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +56,8 @@ import com.example.ui.keyboard.model.KeyAction
 import com.example.ui.keyboard.model.KeyItem
 import com.example.ui.keyboard.model.KeyboardColors
 import com.example.ui.keyboard.model.ToggleableKeys
+import com.example.ui.keyboard.util.DynamicTouchZoneEngine
+import com.example.ui.keyboard.util.LocalDynamicTouchZoneTracker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -162,6 +174,29 @@ fun RowScope.KeyCap(
 
     var showAlternatesPopup by remember { mutableStateOf(false) }
 
+    val touchZoneTracker = LocalDynamicTouchZoneTracker.current
+    val latestKey by rememberUpdatedState(key)
+    val latestOnKeyClick by rememberUpdatedState(onKeyClick)
+    val latestOnKeyLongClick by rememberUpdatedState(onKeyLongClick)
+    val latestTracker by rememberUpdatedState(touchZoneTracker)
+
+    val coordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val lastBoundsHolder = remember { arrayOfNulls<Rect>(1) }
+    val lastTapRootHolder = remember { arrayOfNulls<Offset>(1) }
+
+    SideEffect {
+        val rect = lastBoundsHolder[0]
+        if (rect != null && touchZoneTracker != null && DynamicTouchZoneEngine.isEligibleDynamicKey(key)) {
+            touchZoneTracker.updateKeyLayout(key, rect)
+        }
+    }
+
+    DisposableEffect(key.testTag, touchZoneTracker) {
+        onDispose {
+            touchZoneTracker?.removeKeyLayout(key.testTag)
+        }
+    }
+
     val hasLongClickAction = holdForSymbols || onKeyLongClick != null
     val clickModifier = if (isDeleteKey) {
         Modifier.pointerInput(key) {
@@ -183,33 +218,59 @@ fun RowScope.KeyCap(
             }
         }
     } else {
-        Modifier.combinedClickable(
-            onClick = { onKeyClick(key) },
-            onLongClick = if (hasLongClickAction) {
-                {
-                    var handledBySymbols = false
-                    if (holdForSymbols) {
-                        val alternates = KeyAlternatesProvider.map[key.primaryText] ?: NumberKeyAlternates.map[key.primaryText]
-                        val toggleable = alternates?.firstOrNull() ?: ToggleableKeys.getToggleable(key.primaryText) ?: key.secondaryText
-                        if (toggleable != null) {
-                            // For long hold of number keys and symbols: replace with their corresponding toggleable key (1/~, @/$, (/<)
-                            onKeyClick(key.copy(action = KeyAction.InsertText(toggleable)))
-                            if (alternates != null && alternates.size > 1) {
-                                showAlternatesPopup = true
-                                coroutineScope.launch {
-                                    delay(2500)
-                                    showAlternatesPopup = false
-                                }
+        Modifier
+            .pointerInput(key.testTag) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull()
+                        val coords = coordsHolder[0]
+                        if (change != null && coords != null && coords.isAttached) {
+                            if (change.pressed || change.changedToUpIgnoreConsumed()) {
+                                lastTapRootHolder[0] = coords.localToRoot(change.position)
                             }
-                            handledBySymbols = true
                         }
                     }
-                    if (!handledBySymbols) {
-                        onKeyLongClick?.invoke(key)
-                    }
                 }
-            } else null
-        )
+            }
+            .combinedClickable(
+                onClick = {
+                    val currentKey = latestKey
+                    val tracker = latestTracker
+                    val tapRoot = lastTapRootHolder[0]
+                    val resolvedKey = if (tracker != null && tapRoot != null && DynamicTouchZoneEngine.isEligibleDynamicKey(currentKey)) {
+                        tracker.resolveKeyAt(tapRoot.x, tapRoot.y, fallbackKey = currentKey)
+                    } else {
+                        currentKey
+                    }
+                    latestOnKeyClick(resolvedKey)
+                },
+                onLongClick = if (hasLongClickAction) {
+                    {
+                        val currentKey = latestKey
+                        var handledBySymbols = false
+                        if (holdForSymbols) {
+                            val alternates = KeyAlternatesProvider.map[currentKey.primaryText] ?: NumberKeyAlternates.map[currentKey.primaryText]
+                            val toggleable = alternates?.firstOrNull() ?: ToggleableKeys.getToggleable(currentKey.primaryText) ?: currentKey.secondaryText
+                            if (toggleable != null) {
+                                // For long hold of number keys and symbols: replace with their corresponding toggleable key (1/~, @/$, (/<)
+                                latestOnKeyClick(currentKey.copy(action = KeyAction.InsertText(toggleable)))
+                                if (alternates != null && alternates.size > 1) {
+                                    showAlternatesPopup = true
+                                    coroutineScope.launch {
+                                        delay(2500)
+                                        showAlternatesPopup = false
+                                    }
+                                }
+                                handledBySymbols = true
+                            }
+                        }
+                        if (!handledBySymbols) {
+                            latestOnKeyLongClick?.invoke(currentKey)
+                        }
+                    }
+                } else null
+            )
     }
 
     Box(
@@ -217,6 +278,16 @@ fun RowScope.KeyCap(
             .weight(key.weight)
             .height(heightDp.dp)
             .padding(horizontal = horizontalPaddingDp.dp, vertical = verticalPaddingDp.dp)
+            .onGloballyPositioned { coords ->
+                coordsHolder[0] = coords
+                if (coords.isAttached) {
+                    val rect = coords.boundsInRoot()
+                    lastBoundsHolder[0] = rect
+                    if (touchZoneTracker != null && DynamicTouchZoneEngine.isEligibleDynamicKey(latestKey)) {
+                        touchZoneTracker.updateKeyLayout(latestKey, rect)
+                    }
+                }
+            }
             .shadow(1.5.dp, RoundedCornerShape(cornerRadiusDp.dp), ambientColor = Color.Black.copy(alpha = 0.35f))
             .clip(RoundedCornerShape(cornerRadiusDp.dp))
             .background(animatedBg)
@@ -238,7 +309,7 @@ fun RowScope.KeyCap(
         }
 
         if (key.icon != null) {
-            val iconSize = (heightDp * 0.42f).dp.coerceIn(18.dp, 28.dp)
+            val iconSize = (heightDp * 0.42f).dp.coerceIn(18.dp, 34.dp)
             Icon(
                 imageVector = key.icon,
                 contentDescription = key.primaryText,

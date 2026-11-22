@@ -20,11 +20,20 @@ class DictionaryRepository private constructor(private val appContext: Context) 
     data class WordEntry(val word: String, val count: Long)
 
     private val mutex = Mutex()
+    @Volatile
     private var isLoaded = false
 
     // Sorted by lowercase word for binary search prefix matching
+    @Volatile
     private var enWordsSorted: List<WordEntry> = emptyList()
+    @Volatile
     private var siWordsSorted: List<WordEntry> = emptyList()
+
+    // Precomputed initial-character probability distributions for empty prefix
+    @Volatile
+    private var enInitialCharProbs: Map<Char, Float> = emptyMap()
+    @Volatile
+    private var siInitialCharProbs: Map<Char, Float> = emptyMap()
 
     // Quick exact count lookup maps
     private var enCountMap: Map<String, Long> = emptyMap()
@@ -33,6 +42,28 @@ class DictionaryRepository private constructor(private val appContext: Context) 
     // Fallback starter words if dictionary fails to load
     private val fallbackEnglishStarters = listOf("the", "to", "and", "a", "in", "it", "is", "i", "that", "you")
     private val fallbackSinhalaStarters = listOf("මම", "ඔබ", "ඔයා", "අපි", "ඔව්", "නැහැ", "ආයුබෝවන්", "ස්තූතියි", "හොඳයි")
+
+    fun isLoadedReady(): Boolean = isLoaded
+
+    private fun computeInitialCharProbs(words: List<WordEntry>): Map<Char, Float> {
+        if (words.isEmpty()) return emptyMap()
+        val counts = HashMap<Char, Double>(40)
+        var total = 0.0
+        for (entry in words) {
+            if (entry.word.isNotEmpty()) {
+                val ch = entry.word[0]
+                val w = entry.count.toDouble().coerceAtLeast(1.0)
+                counts[ch] = (counts[ch] ?: 0.0) + w
+                total += w
+            }
+        }
+        if (total <= 0.0) return emptyMap()
+        val result = HashMap<Char, Float>(counts.size)
+        for ((ch, value) in counts) {
+            result[ch] = (value / total).toFloat()
+        }
+        return result
+    }
 
     suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
         if (isLoaded) return@withContext
@@ -84,12 +115,71 @@ class DictionaryRepository private constructor(private val appContext: Context) 
                 }
             } catch (_: Exception) {}
 
-            enWordsSorted = enList.sortedBy { it.word }
-            siWordsSorted = siList.sortedBy { it.word }
+            val sortedEn = enList.sortedBy { it.word }
+            val sortedSi = siList.sortedBy { it.word }
+            enWordsSorted = sortedEn
+            siWordsSorted = sortedSi
+            enInitialCharProbs = computeInitialCharProbs(sortedEn)
+            siInitialCharProbs = computeInitialCharProbs(sortedSi)
             enCountMap = enMap
             siCountMap = siMap
             isLoaded = true
         }
+    }
+
+    /**
+     * Computes normalized next-character probability distribution P(nextChar | prefix, language)
+     * from the loaded frequency dictionary using binary search on sorted words.
+     */
+    fun getNextCharProbabilities(
+        prefix: String,
+        language: String
+    ): Map<Char, Float> {
+        if (!isLoaded) return emptyMap()
+        if (language == "si-trans") return emptyMap()
+
+        val isSi = language == "si"
+        val targetList = if (isSi) siWordsSorted else enWordsSorted
+        if (targetList.isEmpty()) return emptyMap()
+
+        if (prefix.isBlank()) {
+            return if (isSi) siInitialCharProbs else enInitialCharProbs
+        }
+
+        if (prefix.any { it.isDigit() }) return emptyMap()
+
+        val cleanPrefix = if (isSi) prefix.trim() else prefix.trim().lowercase(Locale.ROOT)
+        if (cleanPrefix.isEmpty()) {
+            return if (isSi) siInitialCharProbs else enInitialCharProbs
+        }
+
+        val startIndex = binarySearchPrefixStart(targetList, cleanPrefix)
+        if (startIndex < 0 || startIndex >= targetList.size) return emptyMap()
+
+        val prefixLen = cleanPrefix.length
+        val charCounts = HashMap<Char, Double>(28)
+        var totalWeight = 0.0
+
+        var idx = startIndex
+        while (idx < targetList.size) {
+            val item = targetList[idx]
+            if (!item.word.startsWith(cleanPrefix)) break
+            if (item.word.length > prefixLen) {
+                val nextChar = item.word[prefixLen]
+                val w = item.count.toDouble().coerceAtLeast(1.0)
+                charCounts[nextChar] = (charCounts[nextChar] ?: 0.0) + w
+                totalWeight += w
+            }
+            idx++
+        }
+
+        if (totalWeight <= 0.0 || charCounts.isEmpty()) return emptyMap()
+
+        val probs = HashMap<Char, Float>(charCounts.size)
+        for ((ch, count) in charCounts) {
+            probs[ch] = (count / totalWeight).toFloat()
+        }
+        return probs
     }
 
     fun getExactCount(word: String, language: String): Long {

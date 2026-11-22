@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -874,6 +875,20 @@ fun SettingsPageView(
                             onCheckedChange = onToggleAutoSuggest,
                             colors = colors,
                             testTag = "page_switch_auto_suggest"
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val settingsKeyboardPrefs = remember { com.example.ui.keyboard.util.KeyboardPreferences.getInstance(context) }
+                        val dynamicTouchZonesEnabled by settingsKeyboardPrefs.dynamicTouchZonesEnabled.collectAsState()
+                        SettingsPageToggle(
+                            icon = Icons.Default.Tune,
+                            title = "Dynamic Touch Zones",
+                            subtitle = "Combines language prediction with tap position so likely next keys get larger invisible hit areas",
+                            checked = dynamicTouchZonesEnabled,
+                            onCheckedChange = { settingsKeyboardPrefs.setDynamicTouchZonesEnabled(it) },
+                            colors = colors,
+                            testTag = "page_switch_dynamic_touch_zones"
                         )
 
 

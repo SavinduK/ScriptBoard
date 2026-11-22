@@ -35,6 +35,9 @@ class KeyboardPreferences(context: Context) {
     private val _autoCapitalizationEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CAPITALIZATION_ENABLED, true))
     val autoCapitalizationEnabled: StateFlow<Boolean> = _autoCapitalizationEnabled.asStateFlow()
 
+    private val _dynamicTouchZonesEnabled = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_TOUCH_ZONES_ENABLED, true))
+    val dynamicTouchZonesEnabled: StateFlow<Boolean> = _dynamicTouchZonesEnabled.asStateFlow()
+
     private val _recentEmojis = MutableStateFlow(loadRecentEmojis())
     val recentEmojis: StateFlow<List<String>> = _recentEmojis.asStateFlow()
 
@@ -389,6 +392,11 @@ class KeyboardPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_CAPITALIZATION_ENABLED, enabled).apply()
     }
 
+    fun setDynamicTouchZonesEnabled(enabled: Boolean) {
+        _dynamicTouchZonesEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_DYNAMIC_TOUCH_ZONES_ENABLED, enabled).apply()
+    }
+
     private fun loadRecentEmojis(): List<String> {
         val saved = prefs.getString(KEY_RECENT_EMOJIS, null)
         return if (!saved.isNullOrBlank()) {
@@ -539,6 +547,7 @@ class KeyboardPreferences(context: Context) {
         map["holdForSymbolsEnabled"] = _holdForSymbolsEnabled.value
         map["autoSuggestEnabled"] = _autoSuggestEnabled.value
         map["autoCapitalizationEnabled"] = _autoCapitalizationEnabled.value
+        map["dynamicTouchZonesEnabled"] = _dynamicTouchZonesEnabled.value
         map["keyFontSize"] = _keyFontSize.value.toDouble()
         map["altKeyFontSize"] = _altKeyFontSize.value.toDouble()
         map["tabletKeyboardScale"] = _tabletKeyboardScale.value.toDouble()
@@ -608,6 +617,10 @@ class KeyboardPreferences(context: Context) {
         (map["autoCapitalizationEnabled"] as? Boolean)?.let {
             _autoCapitalizationEnabled.value = it
             editor.putBoolean(KEY_AUTO_CAPITALIZATION_ENABLED, it)
+        }
+        (map["dynamicTouchZonesEnabled"] as? Boolean)?.let {
+            _dynamicTouchZonesEnabled.value = it
+            editor.putBoolean(KEY_DYNAMIC_TOUCH_ZONES_ENABLED, it)
         }
         (map["keyFontSize"] as? Number)?.let {
             val f = it.toFloat()
@@ -684,6 +697,7 @@ class KeyboardPreferences(context: Context) {
         private const val KEY_HOLD_FOR_SYMBOLS = "hold_for_symbols"
         private const val KEY_AUTO_SUGGEST_ENABLED = "auto_suggest_enabled"
         private const val KEY_AUTO_CAPITALIZATION_ENABLED = "auto_capitalization_enabled"
+        private const val KEY_DYNAMIC_TOUCH_ZONES_ENABLED = "dynamic_touch_zones_enabled"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_KEY_FONT_SIZE = "key_character_font_size"
         private const val KEY_ALT_KEY_FONT_SIZE = "alt_key_font_size"

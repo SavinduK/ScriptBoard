@@ -52,10 +52,14 @@ fun KeyboardToolbar(
     onTriggerVoiceType: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
+    val barHeight = if (isTablet) 50.dp else 44.dp
+    val btnSize = if (isTablet) 44.dp else 38.dp
+    val iconSize = if (isTablet) 23.dp else 20.dp
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(barHeight)
             .background(colors.toolbarBackground)
             .padding(horizontal = 6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -71,7 +75,7 @@ fun KeyboardToolbar(
 
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(btnSize)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isCustomTabletActive) colors.laptopKeyActiveBackground else Color.Transparent)
                 .clickable(onClick = onCycleTabletLayout)
@@ -82,14 +86,14 @@ fun KeyboardToolbar(
                 imageVector = tabletIcon,
                 contentDescription = tabletDesc,
                 tint = if (isCustomTabletActive) colors.laptopKeyActiveTextColor else colors.toolbarIconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
         // 1. Laptop top shortcut bar switch button (when toggled off, do not show its icon)
         if (isLaptopBarVisible) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(btnSize)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.laptopKeyActiveBackground)
                     .clickable(onClick = onToggleLaptopBar)
@@ -100,7 +104,7 @@ fun KeyboardToolbar(
                     imageVector = Icons.Default.Keyboard,
                     contentDescription = "Toggle Laptop Keys Bar",
                     tint = colors.laptopKeyActiveTextColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(iconSize)
                 )
             }
         }
@@ -108,7 +112,7 @@ fun KeyboardToolbar(
         // 2. Complete Laptop Keyboard button (left of copy button)
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(btnSize)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isExtendedPcActive) colors.laptopKeyActiveBackground else Color.Transparent)
                 .clickable(onClick = onToggleExtendedPcKeys)
@@ -119,7 +123,7 @@ fun KeyboardToolbar(
                 imageVector = Icons.Default.Laptop,
                 contentDescription = "Complete Laptop Keyboard Layout",
                 tint = if (isExtendedPcActive) colors.laptopKeyActiveTextColor else colors.toolbarIconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
 
@@ -127,14 +131,14 @@ fun KeyboardToolbar(
         IconButton(
             onClick = onPasteCopiedContent,
             modifier = Modifier
-                .size(38.dp)
+                .size(btnSize)
                 .testTag("btn_toolbar_paste")
         ) {
             Icon(
                 imageVector = Icons.Default.ContentPasteGo,
                 contentDescription = "Paste Currently Copied Content",
                 tint = colors.enterKeyBackground,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
 
@@ -142,21 +146,21 @@ fun KeyboardToolbar(
         IconButton(
             onClick = onOpenClipboard,
             modifier = Modifier
-                .size(38.dp)
+                .size(btnSize)
                 .testTag("btn_toolbar_clipboard")
         ) {
             Icon(
                 imageVector = Icons.Default.ContentPaste,
                 contentDescription = "Clipboard Manager",
                 tint = colors.toolbarIconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
 
         // 5. Voice typing button (microphone icon)
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(btnSize)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isVoiceTypeActive) colors.laptopKeyActiveBackground else Color.Transparent)
                 .clickable(onClick = onTriggerVoiceType)
@@ -167,7 +171,7 @@ fun KeyboardToolbar(
                 imageVector = Icons.Default.Mic,
                 contentDescription = "Voice Typing",
                 tint = if (isVoiceTypeActive) colors.enterKeyBackground else colors.toolbarIconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
 
@@ -175,14 +179,14 @@ fun KeyboardToolbar(
         IconButton(
             onClick = onOpenSettings,
             modifier = Modifier
-                .size(38.dp)
+                .size(btnSize)
                 .testTag("btn_toolbar_settings")
         ) {
             Icon(
                 imageVector = Icons.Default.Settings,
                 contentDescription = "Settings",
                 tint = colors.toolbarIconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
     }

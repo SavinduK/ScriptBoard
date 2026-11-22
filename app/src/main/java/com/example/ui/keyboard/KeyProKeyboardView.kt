@@ -5,6 +5,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +31,7 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,10 +39,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -66,8 +74,10 @@ import com.example.ui.keyboard.model.KeyboardColors
 import com.example.ui.keyboard.model.KeyboardLayoutGenerator
 import com.example.ui.keyboard.model.KeyboardLayoutMode
 import com.example.ui.keyboard.model.ShiftState
+import com.example.ui.keyboard.util.DynamicTouchZoneTracker
 import com.example.ui.keyboard.util.FeedbackUtil
 import com.example.ui.keyboard.util.KeyboardPreferences
+import com.example.ui.keyboard.util.LocalDynamicTouchZoneTracker
 import kotlinx.coroutines.launch
 
 @Composable
@@ -102,6 +112,7 @@ fun KeyProKeyboardView(
     val installedLanguages by keyboardPrefs.installedLanguages.collectAsState()
     val numberRowEnabled by keyboardPrefs.numberRowEnabled.collectAsState()
     val autoCapitalizationEnabled by keyboardPrefs.autoCapitalizationEnabled.collectAsState()
+    val dynamicTouchZonesEnabled by keyboardPrefs.dynamicTouchZonesEnabled.collectAsState()
 
     val tabletSplitEnabled by keyboardPrefs.tabletSplitEnabled.collectAsState()
     val tabletHalfSizeEnabled by keyboardPrefs.tabletHalfSizeEnabled.collectAsState()
@@ -113,6 +124,8 @@ fun KeyProKeyboardView(
     val localStickers by stickerRepo.allStickers.collectAsState(initial = emptyList())
     val displayStickers = if (stickers.isNotEmpty()) stickers else localStickers
 
+    val dictionaryRepo = remember { com.example.data.DictionaryRepository.getInstance(context) }
+    val touchZoneTracker = remember { DynamicTouchZoneTracker() }
     val wordSuggestionManager = remember {
         val db = AppDatabase.getDatabase(context)
         WordSuggestionManager(
@@ -120,7 +133,7 @@ fun KeyProKeyboardView(
             bigramFrequencyDao = db.bigramFrequencyDao(),
             correctionPairDao = db.correctionPairDao(),
             translitChoiceDao = db.translitChoiceDao(),
-            dictionaryRepo = com.example.data.DictionaryRepository.getInstance(context)
+            dictionaryRepo = dictionaryRepo
         )
     }
 
@@ -182,6 +195,27 @@ fun KeyProKeyboardView(
         }
     }
 
+    // Dynamic Touch Zones: apply immediate dictionary next-char baseline synchronously if loaded,
+    // then refine asynchronously with user's learned words and bigrams.
+    touchZoneTracker.enabled = dynamicTouchZonesEnabled && layoutMode == KeyboardLayoutMode.TEXT
+    if (!dynamicTouchZonesEnabled || layoutMode != KeyboardLayoutMode.TEXT) {
+        touchZoneTracker.probabilities = emptyMap()
+    } else if (dictionaryRepo.isLoadedReady()) {
+        touchZoneTracker.probabilities = dictionaryRepo.getNextCharProbabilities(currentWordBuffer, currentLanguage)
+    }
+
+    LaunchedEffect(currentWordBuffer, currentLanguage, effectivePrevWord, dynamicTouchZonesEnabled, layoutMode) {
+        if (dynamicTouchZonesEnabled && layoutMode == KeyboardLayoutMode.TEXT) {
+            touchZoneTracker.probabilities = wordSuggestionManager.getNextCharProbabilities(
+                prefix = currentWordBuffer,
+                language = currentLanguage,
+                prevWord = effectivePrevWord
+            )
+        } else {
+            touchZoneTracker.probabilities = emptyMap()
+        }
+    }
+
     // Matching shortcuts for phrase expansion
     val matchingShortcuts = remember(currentWordBuffer, pinnedSnippets) {
         if (currentWordBuffer.isNotBlank()) {
@@ -206,7 +240,8 @@ fun KeyProKeyboardView(
         // Track typed word buffer for suggestions and phrase expansions
         when (action) {
             is KeyAction.InsertText -> {
-                if (action.text.length == 1 && (action.text[0].isLetterOrDigit() || action.text in listOf("@", "/", "#", "_", "-", "."))) {
+                val ch = action.text.firstOrNull()
+                if (action.text.length == 1 && ch != null && (ch.isLetterOrDigit() || com.example.data.DictionaryRepository.isSinhalaChar(ch) || action.text in listOf("@", "/", "#", "_", "-", "."))) {
                     currentWordBuffer += action.text
                 } else {
                     if (currentWordBuffer.isNotBlank()) {
@@ -361,27 +396,27 @@ fun KeyProKeyboardView(
     val tabletScale by keyboardPrefs.tabletKeyboardScale.collectAsState()
     val effectiveScale = if (isTablet) tabletScale else 1.0f
 
-    // Increased key sizes and responsive scaling for large displays
+    // Increased key height and size for tablets & large displays
     val baseHeightDp = when {
-        isLaptopLayout -> if (isTablet) 52 else 42
-        isSinhala -> if (isTablet) 54 else 45
-        else -> if (isTablet) 66 else 54
+        isLaptopLayout -> if (isTablet) 60 else 42
+        isSinhala -> if (isTablet) 62 else 45
+        else -> if (isTablet) 76 else 54
     }
     val calculatedHeightDp = (baseHeightDp * effectiveScale).toInt()
 
-    // Increased spacing between keys
-    val keyHorizontalPadding = if (isTablet) (4.5f * effectiveScale).coerceAtLeast(3f) else 3.5f
-    val keyVerticalPadding = if (isTablet) (4.5f * effectiveScale).coerceAtLeast(3.5f) else 3.8f
-    val keyCornerRadius = if (isTablet) (12 * effectiveScale).toInt().coerceAtLeast(8) else 10
-    val rowVerticalPadding = if (isTablet) (2.5f * effectiveScale).dp else 1.8.dp
+    // Increased spacing between keys for tablets
+    val keyHorizontalPadding = if (isTablet) (5.0f * effectiveScale).coerceAtLeast(3.5f) else 3.5f
+    val keyVerticalPadding = if (isTablet) (5.0f * effectiveScale).coerceAtLeast(3.5f) else 3.8f
+    val keyCornerRadius = if (isTablet) (13 * effectiveScale).toInt().coerceAtLeast(8) else 10
+    val rowVerticalPadding = if (isTablet) (3.0f * effectiveScale).dp else 1.8.dp
 
-    // Scaled font sizes
+    // Scaled font sizes for tablets
     val calculatedFontSize = when {
-        isLaptopLayout -> if (isTablet) (16f * effectiveScale) else 13f
-        isSinhala -> if (isTablet) (24f * effectiveScale) else 19f
-        else -> if (isTablet) ((keyFontSize * 1.25f) * effectiveScale).coerceAtLeast(24f) else keyFontSize
+        isLaptopLayout -> if (isTablet) (18f * effectiveScale) else 13f
+        isSinhala -> if (isTablet) (26f * effectiveScale) else 19f
+        else -> if (isTablet) ((keyFontSize * 1.35f) * effectiveScale).coerceAtLeast(27f) else keyFontSize
     }
-    val calculatedAltFontSize = if (isTablet) (altKeyFontSize * 1.15f * effectiveScale).coerceAtLeast(10f) else altKeyFontSize
+    val calculatedAltFontSize = if (isTablet) (altKeyFontSize * 1.25f * effectiveScale).coerceAtLeast(12f) else altKeyFontSize
 
     Box(
         modifier = Modifier
@@ -392,7 +427,7 @@ fun KeyProKeyboardView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = if (isVeryWide) 940.dp else androidx.compose.ui.unit.Dp.Unspecified)
+                .widthIn(max = if (isVeryWide) 1080.dp else androidx.compose.ui.unit.Dp.Unspecified)
                 .background(colors.background)
         ) {
             // Laptop Keys Bar (Top row: Esc, Tab, Ctrl, Alt, Arrow keys)
@@ -405,11 +440,11 @@ fun KeyProKeyboardView(
                     colors = colors,
                     isCtrlActive = isCtrlActive,
                     isAltActive = isAltActive,
-                    heightDp = if (isTablet) 50 else 42,
+                    heightDp = if (isTablet) (56 * effectiveScale).toInt() else 42,
                     horizontalPaddingDp = keyHorizontalPadding,
                     verticalPaddingDp = keyVerticalPadding,
                     cornerRadiusDp = keyCornerRadius,
-                    fontSize = if (isTablet) 15f else 13f,
+                    fontSize = if (isTablet) (16.5f * effectiveScale) else 13f,
                     onKeyClick = { handleKeyAction(it.action) }
                 )
             }
@@ -554,7 +589,7 @@ fun KeyProKeyboardView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isTablet) 46.dp else 40.dp)
+                    .height(if (isTablet) 50.dp else 40.dp)
                     .background(colors.toolbarBackground.copy(alpha = 0.95f))
                     .padding(horizontal = if (isTablet) 8.dp else 4.dp, vertical = 2.dp)
                     .testTag("row_auto_suggest_words"),
@@ -759,86 +794,119 @@ fun KeyProKeyboardView(
                     else -> KeyboardLayoutGenerator.getQwertyRows(shiftState, holdForSymbols = holdForSymbolsEnabled, showLanguageSwitchKey = hasMultipleLanguages)
                 }
 
-                if (tabletSplitEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2)) {
-                    val baseGap = if (isVeryWide) 160.dp else (if (isTablet) 110.dp else 48.dp)
-                    val scaledGap = baseGap * (splitKeyboardSizePercent / 100f)
-                    TabletSplitKeyboardRows(
-                        rows = currentRows,
-                        colors = colors,
-                        calculatedHeightDp = calculatedHeightDp,
-                        calculatedFontSize = calculatedFontSize,
-                        calculatedAltFontSize = calculatedAltFontSize,
-                        keyHorizontalPadding = keyHorizontalPadding,
-                        keyVerticalPadding = keyVerticalPadding,
-                        keyCornerRadius = keyCornerRadius,
-                        rowVerticalPadding = rowVerticalPadding,
-                        gapWidthDp = scaledGap,
-                        holdForSymbolsEnabled = holdForSymbolsEnabled,
-                        onKeyClick = { handleKeyAction(it.action) },
-                        onKeyLongClick = { clickedKey ->
-                            if (clickedKey.action is KeyAction.Space && installedLanguages.size > 1) {
-                                handleKeyAction(KeyAction.SwitchLanguage)
-                            } else if (isSinhala && clickedKey.action is KeyAction.InsertText && KeyboardLayoutGenerator.isSinhalaConsonant(clickedKey.action.text)) {
-                                selectedSinhalaLetter = clickedKey.action.text
-                            }
-                        }
-                    )
-                } else if (tabletHalfSizeEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2)) {
-                    TabletHalfSizeKeyboardRows(
-                        rows = currentRows,
-                        colors = colors,
-                        side = tabletHalfSide,
-                        halfSizePercent = halfKeyboardSizePercent,
-                        calculatedHeightDp = calculatedHeightDp,
-                        calculatedFontSize = calculatedFontSize,
-                        calculatedAltFontSize = calculatedAltFontSize,
-                        keyHorizontalPadding = keyHorizontalPadding,
-                        keyVerticalPadding = keyVerticalPadding,
-                        keyCornerRadius = keyCornerRadius,
-                        rowVerticalPadding = rowVerticalPadding,
-                        holdForSymbolsEnabled = holdForSymbolsEnabled,
-                        onToggleSide = { keyboardPrefs.toggleTabletHalfSide() },
-                        onKeyClick = { handleKeyAction(it.action) },
-                        onKeyLongClick = { clickedKey ->
-                            if (clickedKey.action is KeyAction.Space && installedLanguages.size > 1) {
-                                handleKeyAction(KeyAction.SwitchLanguage)
-                            } else if (isSinhala && clickedKey.action is KeyAction.InsertText && KeyboardLayoutGenerator.isSinhalaConsonant(clickedKey.action.text)) {
-                                selectedSinhalaLetter = clickedKey.action.text
-                            }
-                        }
-                    )
-                } else {
-                    Column(
+                val gridCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                val latestHandleKeyAction by rememberUpdatedState(::handleKeyAction)
+
+                CompositionLocalProvider(
+                    LocalDynamicTouchZoneTracker provides (if (layoutMode == KeyboardLayoutMode.TEXT) touchZoneTracker else null)
+                ) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = if (isTablet) 6.dp else 2.dp, vertical = 2.dp)
-                    ) {
-                        currentRows.forEach { rowKeys ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = rowVerticalPadding)
-                            ) {
-                                rowKeys.forEach { key ->
-                                    KeyCap(
-                                        key = key,
-                                        colors = colors,
-                                        heightDp = calculatedHeightDp,
-                                        characterFontSize = calculatedFontSize,
-                                        altCharacterFontSize = calculatedAltFontSize,
-                                        horizontalPaddingDp = keyHorizontalPadding,
-                                        verticalPaddingDp = keyVerticalPadding,
-                                        cornerRadiusDp = keyCornerRadius,
-                                        holdForSymbols = holdForSymbolsEnabled,
-                                        onKeyClick = { handleKeyAction(it.action) },
-                                        onKeyLongClick = { clickedKey ->
-                                            if (clickedKey.action is KeyAction.Space && installedLanguages.size > 1) {
-                                                handleKeyAction(KeyAction.SwitchLanguage)
-                                            } else if (isSinhala && clickedKey.action is KeyAction.InsertText && KeyboardLayoutGenerator.isSinhalaConsonant(clickedKey.action.text)) {
-                                                selectedSinhalaLetter = clickedKey.action.text
+                            .onGloballyPositioned { coords -> gridCoordsHolder[0] = coords }
+                            .pointerInput(layoutMode, dynamicTouchZonesEnabled) {
+                                if (layoutMode == KeyboardLayoutMode.TEXT) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val up = waitForUpOrCancellation()
+                                        if (up != null && !up.isConsumed) {
+                                            val moved = (up.position - down.position).getDistance()
+                                            val coords = gridCoordsHolder[0]
+                                            if (moved < viewConfiguration.touchSlop && coords != null && coords.isAttached) {
+                                                val rootPos = coords.localToRoot(up.position)
+                                                val resolved = touchZoneTracker.resolveGapTap(rootPos.x, rootPos.y)
+                                                if (resolved != null) {
+                                                    up.consume()
+                                                    latestHandleKeyAction(resolved.action)
+                                                }
                                             }
                                         }
-                                    )
+                                    }
+                                }
+                            }
+                    ) {
+                        if (tabletSplitEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2)) {
+                            val baseGap = if (isVeryWide) 160.dp else (if (isTablet) 110.dp else 48.dp)
+                            val scaledGap = baseGap * (splitKeyboardSizePercent / 100f)
+                            TabletSplitKeyboardRows(
+                                rows = currentRows,
+                                colors = colors,
+                                calculatedHeightDp = calculatedHeightDp,
+                                calculatedFontSize = calculatedFontSize,
+                                calculatedAltFontSize = calculatedAltFontSize,
+                                keyHorizontalPadding = keyHorizontalPadding,
+                                keyVerticalPadding = keyVerticalPadding,
+                                keyCornerRadius = keyCornerRadius,
+                                rowVerticalPadding = rowVerticalPadding,
+                                gapWidthDp = scaledGap,
+                                holdForSymbolsEnabled = holdForSymbolsEnabled,
+                                onKeyClick = { handleKeyAction(it.action) },
+                                onKeyLongClick = { clickedKey ->
+                                    if (clickedKey.action is KeyAction.Space && installedLanguages.size > 1) {
+                                        handleKeyAction(KeyAction.SwitchLanguage)
+                                    } else if (isSinhala && clickedKey.action is KeyAction.InsertText && KeyboardLayoutGenerator.isSinhalaConsonant(clickedKey.action.text)) {
+                                        selectedSinhalaLetter = clickedKey.action.text
+                                    }
+                                }
+                            )
+                        } else if (tabletHalfSizeEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2)) {
+                            TabletHalfSizeKeyboardRows(
+                                rows = currentRows,
+                                colors = colors,
+                                side = tabletHalfSide,
+                                halfSizePercent = halfKeyboardSizePercent,
+                                calculatedHeightDp = calculatedHeightDp,
+                                calculatedFontSize = calculatedFontSize,
+                                calculatedAltFontSize = calculatedAltFontSize,
+                                keyHorizontalPadding = keyHorizontalPadding,
+                                keyVerticalPadding = keyVerticalPadding,
+                                keyCornerRadius = keyCornerRadius,
+                                rowVerticalPadding = rowVerticalPadding,
+                                holdForSymbolsEnabled = holdForSymbolsEnabled,
+                                onToggleSide = { keyboardPrefs.toggleTabletHalfSide() },
+                                onKeyClick = { handleKeyAction(it.action) },
+                                onKeyLongClick = { clickedKey ->
+                                    if (clickedKey.action is KeyAction.Space && installedLanguages.size > 1) {
+                                        handleKeyAction(KeyAction.SwitchLanguage)
+                                    } else if (isSinhala && clickedKey.action is KeyAction.InsertText && KeyboardLayoutGenerator.isSinhalaConsonant(clickedKey.action.text)) {
+                                        selectedSinhalaLetter = clickedKey.action.text
+                                    }
+                                }
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = if (isTablet) 6.dp else 2.dp, vertical = 2.dp)
+                            ) {
+                                currentRows.forEach { rowKeys ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = rowVerticalPadding)
+                                    ) {
+                                        rowKeys.forEach { key ->
+                                            KeyCap(
+                                                key = key,
+                                                colors = colors,
+                                                heightDp = calculatedHeightDp,
+                                                characterFontSize = calculatedFontSize,
+                                                altCharacterFontSize = calculatedAltFontSize,
+                                                horizontalPaddingDp = keyHorizontalPadding,
+                                                verticalPaddingDp = keyVerticalPadding,
+                                                cornerRadiusDp = keyCornerRadius,
+                                                holdForSymbols = holdForSymbolsEnabled,
+                                                onKeyClick = { handleKeyAction(it.action) },
+                                                onKeyLongClick = { clickedKey ->
+                                                    if (clickedKey.action is KeyAction.Space && installedLanguages.size > 1) {
+                                                        handleKeyAction(KeyAction.SwitchLanguage)
+                                                    } else if (isSinhala && clickedKey.action is KeyAction.InsertText && KeyboardLayoutGenerator.isSinhalaConsonant(clickedKey.action.text)) {
+                                                        selectedSinhalaLetter = clickedKey.action.text
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

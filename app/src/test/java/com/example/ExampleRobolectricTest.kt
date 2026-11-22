@@ -665,6 +665,139 @@ class ExampleRobolectricTest {
     val topLearned = dao.getTopLearnedWords(minFrequency = 1, limit = 10)
     assertTrue("Learned words table should be empty after clear", topLearned.isEmpty())
   }
+
+  @Test
+  fun `dictionary next char probabilities favor e and a after th and o after hell`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dictRepo = com.example.data.DictionaryRepository.getInstance(context)
+    dictRepo.ensureLoaded()
+
+    val afterTh = dictRepo.getNextCharProbabilities("th", "en")
+    val pE = afterTh['e'] ?: 0f
+    val pA = afterTh['a'] ?: 0f
+    val pX = afterTh['x'] ?: 0f
+    assertTrue("After 'th', 'e' ($pE) must be far more probable than 'x' ($pX)", pE > pX * 10f && pE > 0.2f)
+    assertTrue("After 'th', 'a' ($pA) must be far more probable than 'x' ($pX)", pA > pX * 5f && pA > 0.05f)
+
+    val afterHell = dictRepo.getNextCharProbabilities("hell", "en")
+    val pO = afterHell['o'] ?: 0f
+    val pP = afterHell['p'] ?: 0f
+    assertTrue("After 'hell', 'o' ($pO) must be far more probable than 'p' ($pP)", pO > 0.5f && pP < 0.01f)
+  }
+
+  @Test
+  fun `dynamic touch zones resize hit targets and resolve border tap between o and p after hell to o`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dictRepo = com.example.data.DictionaryRepository.getInstance(context)
+    dictRepo.ensureLoaded()
+
+    val probs = dictRepo.getNextCharProbabilities("hell", "en")
+    val keyO = com.example.ui.keyboard.model.KeyItem(
+      primaryText = "o",
+      action = com.example.ui.keyboard.model.KeyAction.InsertText("o"),
+      testTag = "key_char_o"
+    )
+    val keyP = com.example.ui.keyboard.model.KeyItem(
+      primaryText = "p",
+      action = com.example.ui.keyboard.model.KeyAction.InsertText("p"),
+      testTag = "key_char_p"
+    )
+    val keyBackspace = com.example.ui.keyboard.model.KeyItem(
+      primaryText = "⌫",
+      action = com.example.ui.keyboard.model.KeyAction.Backspace,
+      isFunctional = true,
+      testTag = "key_backspace"
+    )
+
+    val rectO = androidx.compose.ui.geometry.Rect(800f, 100f, 900f, 200f)
+    val rectP = androidx.compose.ui.geometry.Rect(900f, 100f, 1000f, 200f)
+    val rectBs = androidx.compose.ui.geometry.Rect(900f, 200f, 1000f, 300f)
+
+    val zoneO = com.example.ui.keyboard.util.DynamicTouchZoneEngine.buildZone(keyO, rectO, probs)
+    val zoneP = com.example.ui.keyboard.util.DynamicTouchZoneEngine.buildZone(keyP, rectP, probs)
+    val zoneBs = com.example.ui.keyboard.util.DynamicTouchZoneEngine.buildZone(keyBackspace, rectBs, probs)
+    val zones = listOf(zoneO, zoneP, zoneBs)
+
+    assertTrue("'o' hit target should expand above 1.0x (${zoneO.targetScale})", zoneO.targetScale > 1.2f)
+    assertTrue("'p' hit target should shrink below 1.0x (${zoneP.targetScale})", zoneP.targetScale < 0.9f)
+
+    // Tap on border slightly inside 'p' (x = 910f, border is 900f) -> should register 'o'
+    val borderResolved = com.example.ui.keyboard.util.DynamicTouchZoneEngine.resolveKeyTap(
+      tapX = 910f,
+      tapY = 150f,
+      hitKey = keyP,
+      zones = zones,
+      enabled = true
+    )
+    assertEquals("Border tap between 'o' and 'p' after 'hell' should register 'o'", keyO, borderResolved)
+
+    // Dead-center intentional tap on 'p' (x = 950f) -> should still register 'p'
+    val centerPResolved = com.example.ui.keyboard.util.DynamicTouchZoneEngine.resolveKeyTap(
+      tapX = 950f,
+      tapY = 150f,
+      hitKey = keyP,
+      zones = zones,
+      enabled = true
+    )
+    assertEquals("Center tap on 'p' should still register 'p'", keyP, centerPResolved)
+
+    // Functional key (Backspace) must never be overridden
+    val bsResolved = com.example.ui.keyboard.util.DynamicTouchZoneEngine.resolveKeyTap(
+      tapX = 910f,
+      tapY = 205f,
+      hitKey = keyBackspace,
+      zones = zones,
+      enabled = true
+    )
+    assertEquals("Functional Backspace key must never be overridden", keyBackspace, bsResolved)
+
+    // Gap tap right between separated 'o' (800..890) and 'p' (910..1000) -> should register 'o'
+    val gapZones = listOf(
+      com.example.ui.keyboard.util.DynamicTouchZoneEngine.buildZone(keyO, androidx.compose.ui.geometry.Rect(800f, 100f, 890f, 200f), probs),
+      com.example.ui.keyboard.util.DynamicTouchZoneEngine.buildZone(keyP, androidx.compose.ui.geometry.Rect(910f, 100f, 1000f, 200f), probs)
+    )
+    val gapResolved = com.example.ui.keyboard.util.DynamicTouchZoneEngine.resolveGapTap(
+      tapX = 900f,
+      tapY = 150f,
+      zones = gapZones,
+      enabled = true
+    )
+    assertEquals("Gap tap midway between 'o' and 'p' after 'hell' should register 'o'", keyO, gapResolved)
+
+    // Far split-keyboard middle margin tap should NOT fire a stray character
+    val farMarginResolved = com.example.ui.keyboard.util.DynamicTouchZoneEngine.resolveGapTap(
+      tapX = 500f,
+      tapY = 150f,
+      zones = gapZones,
+      enabled = true
+    )
+    assertEquals("Far margin gap tap must return null", null, farMarginResolved)
+  }
+
+  @Test
+  fun `word suggestion manager next char probabilities blend bigram predictions on empty prefix`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val db = AppDatabase.getDatabase(context)
+    val dictRepo = com.example.data.DictionaryRepository.getInstance(context)
+    val manager = WordSuggestionManager(
+      wordFrequencyDao = db.wordFrequencyDao(),
+      bigramFrequencyDao = db.bigramFrequencyDao(),
+      dictionaryRepo = dictRepo
+    )
+
+    manager.clearLearnedWords()
+    repeat(3) {
+      manager.recordWordUsed("morning", prevWord = "good")
+    }
+
+    val probs = manager.getNextCharProbabilities(prefix = "", language = "en", prevWord = "good")
+    val mProb = probs['m'] ?: 0f
+    val xProb = probs['x'] ?: 0f
+    assertTrue("Next-char probability for 'm' after 'good' should reflect learned bigram ($mProb vs $xProb)", mProb > xProb)
+    manager.clearLearnedWords()
+    Unit
+  }
 }
+
 
 

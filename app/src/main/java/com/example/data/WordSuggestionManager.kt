@@ -349,6 +349,94 @@ class WordSuggestionManager(
     }
 
     /**
+     * Computes normalized next-character probabilities P(nextChar | prefix, prevWord, language)
+     * for Dynamic Touch Zones by combining static dictionary frequencies with user-learned words and bigrams.
+     */
+    suspend fun getNextCharProbabilities(
+        prefix: String,
+        language: String = "en",
+        prevWord: String? = null
+    ): Map<Char, Float> = withContext(Dispatchers.IO) {
+        dictionaryRepo?.ensureLoaded()
+        if (language == "si-trans") return@withContext emptyMap()
+
+        val cleanPrefix = prefix.trim()
+        if (cleanPrefix.any { it.isDigit() }) return@withContext emptyMap()
+
+        val isSinhalaLang = language == "si"
+        val lookupPrefix = if (isSinhalaLang) cleanPrefix else cleanPrefix.lowercase(Locale.ROOT)
+
+        val dictProbs = dictionaryRepo?.getNextCharProbabilities(lookupPrefix, language) ?: emptyMap()
+        val userWeights = HashMap<Char, Double>(24)
+        var userTotal = 0.0
+
+        // Blend bigram initial letters when at start of a new word
+        if (lookupPrefix.isEmpty() && !prevWord.isNullOrBlank() && bigramFrequencyDao != null) {
+            try {
+                val cleanPrev = prevWord.trim().lowercase(Locale.ROOT)
+                val continuations = bigramFrequencyDao.getTopContinuations(cleanPrev, limit = 12)
+                for (item in continuations) {
+                    val matchesLang = if (isSinhalaLang) isSinhalaWord(item.word) else isEnglishWord(item.word)
+                    if (matchesLang && item.word.isNotEmpty()) {
+                        val ch = if (isSinhalaLang) item.word[0] else item.word[0].lowercaseChar()
+                        val w = 3.0 * ln(1.0 + item.count.toDouble())
+                        userWeights[ch] = (userWeights[ch] ?: 0.0) + w
+                        userTotal += w
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // Blend user learned vocabulary matching the current prefix
+        try {
+            val learned = if (lookupPrefix.isEmpty()) {
+                wordFrequencyDao.getTopLearnedWords(minFrequency = 2, limit = 25)
+            } else {
+                wordFrequencyDao.getLearnedSuggestions(lookupPrefix, minFrequency = 2, limit = 25)
+            }
+            for (entity in learned) {
+                val isSiWord = isSinhalaWord(entity.word)
+                val matchesLang = if (isSinhalaLang) isSiWord else !isSiWord
+                if (matchesLang && entity.word.length > lookupPrefix.length) {
+                    val rawCh = entity.word[lookupPrefix.length]
+                    val ch = if (isSinhalaLang) rawCh else rawCh.lowercaseChar()
+                    val decay = if (entity.lastUsed > 0L) computeRecencyDecay(entity.lastUsed) else 1.0
+                    val w = 2.0 * ln(1.0 + min(entity.frequency.toDouble(), MAX_USER_FREQ_CAP)) * decay
+                    userWeights[ch] = (userWeights[ch] ?: 0.0) + w
+                    userTotal += w
+                }
+            }
+        } catch (_: Exception) {}
+
+        if (userTotal <= 0.0) return@withContext dictProbs
+        if (dictProbs.isEmpty()) {
+            val userOnly = HashMap<Char, Float>(userWeights.size)
+            for ((ch, w) in userWeights) {
+                userOnly[ch] = (w / userTotal).toFloat()
+            }
+            return@withContext userOnly
+        }
+
+        // Combine 75% static language model + 25% personal user/bigram model, then re-normalize
+        val combined = HashMap<Char, Double>(dictProbs.size + userWeights.size)
+        for ((ch, p) in dictProbs) {
+            combined[ch] = p.toDouble() * 0.75
+        }
+        for ((ch, w) in userWeights) {
+            val uProb = w / userTotal
+            combined[ch] = (combined[ch] ?: 0.0) + uProb * 0.25
+        }
+
+        val total = combined.values.sum()
+        if (total <= 0.0) return@withContext dictProbs
+        val normalized = HashMap<Char, Float>(combined.size)
+        for ((ch, v) in combined) {
+            normalized[ch] = (v / total).toFloat()
+        }
+        return@withContext normalized
+    }
+
+    /**
      * Records a word used with write-time recency decay.
      */
     suspend fun recordWordUsed(
