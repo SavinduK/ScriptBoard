@@ -89,21 +89,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (clip != null && clip.itemCount > 0) {
                         val item = clip.getItemAt(0)
                         val uri = item.uri
-                        if (uri != null && (clip.description.hasMimeType("image/*") || uri.toString().contains("image") || uri.scheme == "content")) {
-                            viewModelScope.launch {
-                                val persistentPath = com.example.data.ClipboardImageHelper.persistImageLocally(getApplication(), uri.toString())
-                                val id = repository.saveImageToClipboard(persistentPath)
-                                val entity = SnippetEntity(
-                                    id = id,
-                                    title = "Image Clip",
-                                    content = persistentPath,
-                                    isPinned = false,
-                                    category = "Images",
-                                    imageUri = persistentPath,
-                                    isImage = true,
-                                    mimeType = "image/*"
-                                )
-                                syncManager.broadcastSnippet(entity)
+                        val isImageClip = uri != null && (
+                            clip.description.hasMimeType("image/*") ||
+                                getApplication<Application>().contentResolver.getType(uri)?.startsWith("image/") == true
+                            )
+                        if (isImageClip) {
+                            val uriStr = uri.toString()
+                            if (!com.example.data.ClipboardImageHelper.wasRecentlyCopiedInternally(uriStr)) {
+                                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val persistentPath = com.example.data.ClipboardImageHelper.persistImageLocally(getApplication(), uriStr)
+                                    if (persistentPath.isNotBlank()) {
+                                        val resolvedMime = clip.description.getMimeType(0)?.takeIf { it.startsWith("image/") && it != "image/*" }
+                                            ?: getApplication<Application>().contentResolver.getType(uri)?.takeIf { it.startsWith("image/") }
+                                            ?: "image/*"
+                                        val id = repository.saveImageToClipboard(persistentPath, mimeType = resolvedMime)
+                                        val entity = SnippetEntity(
+                                            id = id,
+                                            title = "Image Clip",
+                                            content = persistentPath,
+                                            isPinned = false,
+                                            category = "Images",
+                                            imageUri = persistentPath,
+                                            isImage = true,
+                                            mimeType = resolvedMime
+                                        )
+                                        syncManager.broadcastSnippet(entity)
+                                    }
+                                }
                             }
                         } else {
                             val text = item.text?.toString()
@@ -200,10 +212,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveImageSnippet(uri: String, title: String? = null, isPinned: Boolean = false) {
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val persistentPath = com.example.data.ClipboardImageHelper.persistImageLocally(getApplication(), uri)
-            repository.saveImageToClipboard(persistentPath, title, isPinned)
-            _lastActionStatus.value = "Image saved to clipboard"
+            if (persistentPath.isNotBlank()) {
+                repository.saveImageToClipboard(persistentPath, title, isPinned)
+                _lastActionStatus.value = "Image saved to clipboard"
+            }
         }
     }
 

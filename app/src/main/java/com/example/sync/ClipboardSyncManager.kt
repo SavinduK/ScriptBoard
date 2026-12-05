@@ -481,7 +481,14 @@ class ClipboardSyncManager private constructor(private val context: Context) {
                 withContext(Dispatchers.Main) {
                     try {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        if (!isImage && content.isNotBlank()) {
+                        if (isImage && !localImageUri.isNullOrBlank() && preferences.clipboardSyncImages.value) {
+                            com.example.data.ClipboardImageHelper.copyImageToClipboard(
+                                context = context,
+                                rawSource = localImageUri,
+                                label = "Synced: $title",
+                                mimeHint = mimeType
+                            )
+                        } else if (!isImage && content.isNotBlank()) {
                             val clip = ClipData.newPlainText("Synced: $title", content)
                             cm?.setPrimaryClip(clip)
                         }

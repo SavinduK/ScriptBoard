@@ -41,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +55,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.ClipboardImageHelper
 import com.example.data.SnippetEntity
 import com.example.ui.keyboard.model.KeyboardColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,6 +88,7 @@ fun InKeyboardClipboardView(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(ClipboardTab.ALL) }
+    val coroutineScope = rememberCoroutineScope()
 
     // Auto-capture current system clipboard (text and images)
     LaunchedEffect(Unit) {
@@ -93,13 +99,24 @@ fun InKeyboardClipboardView(
                 if (clip != null && clip.itemCount > 0) {
                     val item = clip.getItemAt(0)
                     val uri = item.uri
-                    if (uri != null && (clip.description.hasMimeType("image/*") || uri.toString().contains("image") || uri.scheme == "content")) {
-                        val persistentPath = com.example.data.ClipboardImageHelper.persistImageLocally(context, uri.toString())
-                        val alreadyInHistory = historySnippets.any { it.imageUri == persistentPath || it.content == persistentPath || it.imageUri == uri.toString() } ||
-                                pinnedSnippets.any { it.imageUri == persistentPath || it.content == persistentPath || it.imageUri == uri.toString() }
-                        if (!alreadyInHistory) {
-                            val dateStr = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date())
-                            onSaveSnippet("Image ($dateStr)", persistentPath, false, "Images", "")
+                    val isImageClip = uri != null && (
+                        clip.description.hasMimeType("image/*") ||
+                            context.contentResolver.getType(uri)?.startsWith("image/") == true
+                        )
+                    if (isImageClip) {
+                        val uriStr = uri.toString()
+                        if (!ClipboardImageHelper.wasRecentlyCopiedInternally(uriStr)) {
+                            val persistentPath = withContext(Dispatchers.IO) {
+                                ClipboardImageHelper.persistImageLocally(context, uriStr)
+                            }
+                            if (persistentPath.isNotBlank()) {
+                                val alreadyInHistory = historySnippets.any { it.imageUri == persistentPath || it.content == persistentPath || it.imageUri == uriStr } ||
+                                    pinnedSnippets.any { it.imageUri == persistentPath || it.content == persistentPath || it.imageUri == uriStr }
+                                if (!alreadyInHistory) {
+                                    val dateStr = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date())
+                                    onSaveSnippet("Image ($dateStr)", persistentPath, false, "Images", "")
+                                }
+                            }
                         }
                     } else {
                         val text = item.text?.toString()
@@ -266,7 +283,7 @@ fun InKeyboardClipboardView(
                             snippet = snippet,
                             colors = colors,
                             onSelect = {
-                                copyImageClip(context, snippet)
+                                coroutineScope.launch { copyImageClip(context, snippet) }
                             },
                             onTogglePin = { onTogglePin(snippet) },
                             onDelete = { onDeleteSnippet(snippet.id) },
@@ -300,7 +317,7 @@ fun InKeyboardClipboardView(
                             colors = colors,
                             onSelect = {
                                 if (snippet.isImage || !snippet.imageUri.isNullOrBlank()) {
-                                    copyImageClip(context, snippet)
+                                    coroutineScope.launch { copyImageClip(context, snippet) }
                                 } else {
                                     onSnippetSelected(snippet.content)
                                 }
@@ -338,7 +355,7 @@ fun InKeyboardClipboardView(
                             colors = colors,
                             onSelect = {
                                 if (snippet.isImage || !snippet.imageUri.isNullOrBlank()) {
-                                    copyImageClip(context, snippet)
+                                    coroutineScope.launch { copyImageClip(context, snippet) }
                                 } else {
                                     onSnippetSelected(snippet.content)
                                 }
@@ -371,15 +388,11 @@ fun InKeyboardClipboardView(
     }
 }
 
-private fun copyImageClip(context: Context, snippet: SnippetEntity) {
-    try {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val uriStr = snippet.imageUri ?: snippet.content
-        val uri = Uri.parse(uriStr)
-        val clip = ClipData.newUri(context.contentResolver, "Image Clip", uri)
-        cm?.setPrimaryClip(clip)
+private suspend fun copyImageClip(context: Context, snippet: SnippetEntity) {
+    val copied = ClipboardImageHelper.copyImageToClipboardAsync(context, snippet)
+    if (copied) {
         Toast.makeText(context, "Image copied to clipboard! Ready to paste.", Toast.LENGTH_SHORT).show()
-    } catch (_: Exception) {
+    } else {
         Toast.makeText(context, "Could not copy image to clipboard", Toast.LENGTH_SHORT).show()
     }
 }
@@ -621,10 +634,11 @@ private fun SnippetItemCard(
                         )
                     }
                 } else {
+                    val cardScope = rememberCoroutineScope()
                     IconButton(
                         onClick = {
                             if (isImageClip) {
-                                copyImageClip(context, snippet)
+                                cardScope.launch { copyImageClip(context, snippet) }
                             } else {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val clip = ClipData.newPlainText("KeyPro Text", snippet.content)

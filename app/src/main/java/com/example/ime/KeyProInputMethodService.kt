@@ -102,21 +102,33 @@ class KeyProInputMethodService : InputMethodService(), LifecycleOwner, ViewModel
                         if (clip != null && clip.itemCount > 0) {
                             val item = clip.getItemAt(0)
                             val uri = item.uri
-                            if (uri != null && (clip.description.hasMimeType("image/*") || uri.toString().contains("image") || uri.scheme == "content")) {
-                                serviceScope.launch(Dispatchers.IO) {
-                                    val persistentPath = com.example.data.ClipboardImageHelper.persistImageLocally(this@KeyProInputMethodService, uri.toString())
-                                    val id = repository.saveImageToClipboard(persistentPath)
-                                    val entity = com.example.data.SnippetEntity(
-                                        id = id,
-                                        title = "Image Clip",
-                                        content = persistentPath,
-                                        isPinned = false,
-                                        category = "Images",
-                                        imageUri = persistentPath,
-                                        isImage = true,
-                                        mimeType = "image/*"
-                                    )
-                                    syncManager.broadcastSnippet(entity)
+                            val isImageClip = uri != null && (
+                                clip.description.hasMimeType("image/*") ||
+                                    contentResolver.getType(uri)?.startsWith("image/") == true
+                                )
+                            if (isImageClip) {
+                                val uriStr = uri.toString()
+                                if (!com.example.data.ClipboardImageHelper.wasRecentlyCopiedInternally(uriStr)) {
+                                    serviceScope.launch(Dispatchers.IO) {
+                                        val persistentPath = com.example.data.ClipboardImageHelper.persistImageLocally(this@KeyProInputMethodService, uriStr)
+                                        if (persistentPath.isNotBlank()) {
+                                            val resolvedMime = clip.description.getMimeType(0)?.takeIf { it.startsWith("image/") && it != "image/*" }
+                                                ?: contentResolver.getType(uri)?.takeIf { it.startsWith("image/") }
+                                                ?: "image/*"
+                                            val id = repository.saveImageToClipboard(persistentPath, mimeType = resolvedMime)
+                                            val entity = com.example.data.SnippetEntity(
+                                                id = id,
+                                                title = "Image Clip",
+                                                content = persistentPath,
+                                                isPinned = false,
+                                                category = "Images",
+                                                imageUri = persistentPath,
+                                                isImage = true,
+                                                mimeType = resolvedMime
+                                            )
+                                            syncManager.broadcastSnippet(entity)
+                                        }
+                                    }
                                 }
                             } else {
                                 val text = item.text?.toString()
@@ -594,11 +606,17 @@ class KeyProInputMethodService : InputMethodService(), LifecycleOwner, ViewModel
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     val clip = cm?.primaryClip
                     if (clip != null && clip.itemCount > 0) {
-                        val text = clip.getItemAt(0).text?.toString()
-                        if (!text.isNullOrEmpty()) {
-                            ic.commitText(text, 1)
-                        } else {
+                        val item = clip.getItemAt(0)
+                        val uri = item.uri
+                        if (uri != null && clip.description.hasMimeType("image/*")) {
                             ic.performContextMenuAction(android.R.id.paste)
+                        } else {
+                            val text = item.text?.toString()
+                            if (!text.isNullOrEmpty()) {
+                                ic.commitText(text, 1)
+                            } else {
+                                ic.performContextMenuAction(android.R.id.paste)
+                            }
                         }
                     } else {
                         ic.performContextMenuAction(android.R.id.paste)

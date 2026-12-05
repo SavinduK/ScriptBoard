@@ -65,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,8 +79,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.ClipboardImageHelper
 import com.example.data.SnippetEntity
 import com.example.ui.keyboard.model.KeyboardColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -115,6 +120,7 @@ fun ClipboardHistoryPageView(
 ) {
     val context = LocalContext.current
     val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    val coroutineScope = rememberCoroutineScope()
 
     var currentSection by remember { mutableStateOf(ClipboardPageSection.HISTORY) }
     var searchQuery by remember { mutableStateOf("") }
@@ -133,9 +139,17 @@ fun ClipboardHistoryPageView(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val persistentPath = com.example.data.ClipboardImageHelper.persistImageLocally(context, uri.toString())
-            onSaveImage(persistentPath)
-            Toast.makeText(context, "Image added to clipboard history!", Toast.LENGTH_SHORT).show()
+            coroutineScope.launch {
+                val persistentPath = withContext(Dispatchers.IO) {
+                    ClipboardImageHelper.persistImageLocally(context, uri.toString())
+                }
+                if (persistentPath.isNotBlank()) {
+                    onSaveImage(persistentPath)
+                    Toast.makeText(context, "Image added to clipboard history!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not add selected image", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -559,13 +573,22 @@ fun ClipboardHistoryPageView(
                                 colors = colors,
                                 isCopied = copiedFeedbackId == historyItem.id,
                                 onCopy = {
-                                    if (historyItem.isImage && !historyItem.imageUri.isNullOrBlank()) {
-                                        Toast.makeText(context, "Image copied", Toast.LENGTH_SHORT).show()
+                                    val isImageClip = historyItem.isImage || !historyItem.imageUri.isNullOrBlank()
+                                    if (isImageClip) {
+                                        coroutineScope.launch {
+                                            val copied = ClipboardImageHelper.copyImageToClipboardAsync(context, historyItem)
+                                            if (copied) {
+                                                copiedFeedbackId = historyItem.id
+                                                Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(context, "Could not copy image to clipboard", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     } else {
                                         clipboardManager.setPrimaryClip(ClipData.newPlainText(historyItem.title, historyItem.content))
                                         Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                                        copiedFeedbackId = historyItem.id
                                     }
-                                    copiedFeedbackId = historyItem.id
                                 },
                                 onPinToCategory = {
                                     itemToPinWithCategory = historyItem
@@ -709,13 +732,22 @@ fun ClipboardHistoryPageView(
                                     colors = colors,
                                     isCopied = copiedFeedbackId == pinnedItem.id,
                                     onCopy = {
-                                        if (pinnedItem.isImage && !pinnedItem.imageUri.isNullOrBlank()) {
-                                            Toast.makeText(context, "Image copied", Toast.LENGTH_SHORT).show()
+                                        val isImageClip = pinnedItem.isImage || !pinnedItem.imageUri.isNullOrBlank()
+                                        if (isImageClip) {
+                                            coroutineScope.launch {
+                                                val copied = ClipboardImageHelper.copyImageToClipboardAsync(context, pinnedItem)
+                                                if (copied) {
+                                                    copiedFeedbackId = pinnedItem.id
+                                                    Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(context, "Could not copy image to clipboard", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
                                         } else {
                                             clipboardManager.setPrimaryClip(ClipData.newPlainText(pinnedItem.title, pinnedItem.content))
                                             Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                                            copiedFeedbackId = pinnedItem.id
                                         }
-                                        copiedFeedbackId = pinnedItem.id
                                     },
                                     onChangeCategory = {
                                         itemToPinWithCategory = pinnedItem

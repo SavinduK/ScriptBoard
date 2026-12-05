@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="clipboard_images" path="clipboard_images/" />
+    <files-path name="synced_clips" path="synced_clips/" />
     <files-path name="stickers" path="stickers/" />
     <files-path name="internal_stickers" path="stickers/" />
     <files-path name="gif_stickers" path="gif_stickers/" />
