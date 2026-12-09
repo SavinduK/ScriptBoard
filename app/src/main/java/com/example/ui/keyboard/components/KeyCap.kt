@@ -47,7 +47,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -138,6 +140,7 @@ fun RowScope.KeyCap(
     key: KeyItem,
     colors: KeyboardColors,
     heightDp: Int = 54,
+    exactHeightDp: Dp? = null,
     characterFontSize: Float = 24f,
     altCharacterFontSize: Float = 14f,
     horizontalPaddingDp: Float = 3.5f,
@@ -276,7 +279,7 @@ fun RowScope.KeyCap(
     Box(
         modifier = Modifier
             .weight(key.weight)
-            .height(heightDp.dp)
+            .height(exactHeightDp ?: heightDp.dp)
             .padding(horizontal = horizontalPaddingDp.dp, vertical = verticalPaddingDp.dp)
             .onGloballyPositioned { coords ->
                 coordsHolder[0] = coords
@@ -309,7 +312,7 @@ fun RowScope.KeyCap(
         }
 
         if (key.icon != null) {
-            val iconSize = (heightDp * 0.42f).dp.coerceIn(18.dp, 34.dp)
+            val iconSize = (heightDp * 0.42f).dp.coerceIn(14.dp, 34.dp)
             Icon(
                 imageVector = key.icon,
                 contentDescription = key.primaryText,
@@ -326,24 +329,25 @@ fun RowScope.KeyCap(
                 text = key.primaryText,
                 color = textColor,
                 fontSize = when {
-                    isFunctionKey -> (characterFontSize * 0.5f).coerceAtLeast(11.5f).sp
-                    key.primaryText == "English" || key.primaryText == "සිංහල" -> (characterFontSize * 0.55f).coerceAtLeast(13f).sp
+                    isFunctionKey -> (characterFontSize * 0.5f).coerceAtLeast(10f).sp
+                    key.primaryText == "English" || key.primaryText == "සිංහල" -> (characterFontSize * 0.55f).coerceAtLeast(11.5f).sp
                     isSinhalaChar -> if (key.primaryText.length > 2) (characterFontSize * 0.72f).sp else (characterFontSize * 0.85f).sp
                     key.primaryText.length == 1 && key.primaryText[0].isLetter() -> characterFontSize.sp
                     key.primaryText.length == 1 && key.primaryText[0].isDigit() -> (characterFontSize * 0.88f).sp
-                    key.primaryText == "12\n34" -> (characterFontSize * 0.45f).coerceAtLeast(10f).sp
-                    isSmallFont -> (characterFontSize * 0.5f).coerceAtLeast(11.5f).sp
+                    key.primaryText == "12\n34" -> (characterFontSize * 0.45f).coerceAtLeast(9.5f).sp
+                    isSmallFont -> (characterFontSize * 0.5f).coerceAtLeast(10.5f).sp
                     key.primaryText.length == 1 -> (characterFontSize * 0.85f).sp
-                    else -> (characterFontSize * 0.7f).coerceAtLeast(16f).sp
+                    else -> (characterFontSize * 0.7f).coerceAtLeast(13f).sp
                 },
                 fontWeight = if (key.isAccent || key.isFunctional || key.isActiveModifier) FontWeight.Bold else FontWeight.Normal,
                 fontFamily = if (isMono) FontFamily.Monospace else FontFamily.Default,
                 textAlign = if (hasAlt) TextAlign.Start else TextAlign.Center,
-                lineHeight = if (key.primaryText == "12\n34") 12.sp else 19.sp,
+                lineHeight = if (key.primaryText == "12\n34") (characterFontSize * 0.65f).coerceIn(9f, 13f).sp else TextUnit.Unspecified,
+                maxLines = if (key.primaryText == "12\n34") 2 else 1,
                 modifier = if (hasAlt) {
                     Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 5.dp, bottom = 3.dp)
+                        .padding(start = 4.dp, bottom = 2.dp)
                 } else {
                     Modifier.align(Alignment.Center)
                 }

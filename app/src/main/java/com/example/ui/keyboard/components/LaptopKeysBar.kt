@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.keyboard.model.KeyItem
 import com.example.ui.keyboard.model.KeyboardColors
@@ -18,8 +19,11 @@ fun LaptopKeysBar(
     isCtrlActive: Boolean,
     isAltActive: Boolean,
     heightDp: Int = 44,
+    exactRowHeightDp: Dp? = null,
     horizontalPaddingDp: Float = 3.5f,
     verticalPaddingDp: Float = 3.5f,
+    containerVerticalPaddingDp: Float = 2.0f,
+    rowVerticalPaddingDp: Float = (verticalPaddingDp * 0.35f),
     cornerRadiusDp: Int = 10,
     fontSize: Float = 13.5f,
     onKeyClick: (KeyItem) -> Unit,
@@ -31,19 +35,20 @@ fun LaptopKeysBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.laptopRowBackground)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 4.dp, vertical = containerVerticalPaddingDp.dp)
     ) {
         laptopRows.forEach { rowKeys ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = (verticalPaddingDp * 0.35f).dp)
+                    .padding(vertical = rowVerticalPaddingDp.dp)
             ) {
                 rowKeys.forEach { key ->
                     KeyCap(
                         key = key,
                         colors = colors,
                         heightDp = heightDp,
+                        exactHeightDp = exactRowHeightDp,
                         characterFontSize = fontSize,
                         horizontalPaddingDp = horizontalPaddingDp,
                         verticalPaddingDp = verticalPaddingDp,

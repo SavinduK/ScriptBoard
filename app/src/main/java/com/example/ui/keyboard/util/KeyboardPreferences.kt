@@ -126,11 +126,11 @@ class KeyboardPreferences(context: Context) {
     private val _tabletHalfSide = MutableStateFlow(prefs.getString(KEY_TABLET_HALF_SIDE, "left") ?: "left")
     val tabletHalfSide: StateFlow<String> = _tabletHalfSide.asStateFlow()
 
-    // Percentage sizing for Split keyboard (e.g. 50% to 150%, default 100%)
+    // Percentage sizing for Split keyboard (e.g. 50% to 250% on tablets, default 100%)
     private val _splitKeyboardSizePercent = MutableStateFlow(prefs.getFloat(KEY_SPLIT_KEYBOARD_SIZE_PERCENT, 100f))
     val splitKeyboardSizePercent: StateFlow<Float> = _splitKeyboardSizePercent.asStateFlow()
 
-    // Percentage sizing for Half-size keyboard (keys width percentage: 50% to 85%, default 66%)
+    // Percentage sizing for Half-size keyboard (keys width percentage: 33% to 85%, default 66%)
     private val _halfKeyboardSizePercent = MutableStateFlow(prefs.getFloat(KEY_HALF_KEYBOARD_SIZE_PERCENT, 66f))
     val halfKeyboardSizePercent: StateFlow<Float> = _halfKeyboardSizePercent.asStateFlow()
 
@@ -289,13 +289,13 @@ class KeyboardPreferences(context: Context) {
     }
 
     fun setSplitKeyboardSizePercent(percent: Float) {
-        val clamped = percent.coerceIn(40f, 180f)
+        val clamped = percent.coerceIn(40f, 250f)
         _splitKeyboardSizePercent.value = clamped
         prefs.edit().putFloat(KEY_SPLIT_KEYBOARD_SIZE_PERCENT, clamped).apply()
     }
 
     fun setHalfKeyboardSizePercent(percent: Float) {
-        val clamped = percent.coerceIn(45f, 90f)
+        val clamped = percent.coerceIn(33f, 90f)
         _halfKeyboardSizePercent.value = clamped
         prefs.edit().putFloat(KEY_HALF_KEYBOARD_SIZE_PERCENT, clamped).apply()
     }
@@ -650,12 +650,12 @@ class KeyboardPreferences(context: Context) {
             editor.putString(KEY_TABLET_HALF_SIDE, it)
         }
         (map["splitKeyboardSizePercent"] as? Number)?.let {
-            val f = it.toFloat().coerceIn(40f, 180f)
+            val f = it.toFloat().coerceIn(40f, 250f)
             _splitKeyboardSizePercent.value = f
             editor.putFloat(KEY_SPLIT_KEYBOARD_SIZE_PERCENT, f)
         }
         (map["halfKeyboardSizePercent"] as? Number)?.let {
-            val f = it.toFloat().coerceIn(45f, 90f)
+            val f = it.toFloat().coerceIn(33f, 90f)
             _halfKeyboardSizePercent.value = f
             editor.putFloat(KEY_HALF_KEYBOARD_SIZE_PERCENT, f)
         }

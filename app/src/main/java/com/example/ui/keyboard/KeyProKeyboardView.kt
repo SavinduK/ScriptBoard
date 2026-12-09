@@ -388,35 +388,141 @@ fun KeyProKeyboardView(
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val screenWidthDp = configuration.screenWidthDp
+    val screenHeightDp = configuration.screenHeightDp
     val isTablet = screenWidthDp >= 600 || configuration.smallestScreenWidthDp >= 600
     val isVeryWide = screenWidthDp >= 900
     val isLaptopLayout = layoutMode == KeyboardLayoutMode.EXTENDED_PC
     val isSinhala = currentLanguage == "si" && layoutMode == KeyboardLayoutMode.TEXT
+    val isSinhalaTranslit = currentLanguage == "si-trans" && layoutMode == KeyboardLayoutMode.TEXT
+    val hasMultipleLanguages = installedLanguages.size > 1
 
-    val tabletScale by keyboardPrefs.tabletKeyboardScale.collectAsState()
-    val effectiveScale = if (isTablet) tabletScale else 1.0f
-
-    // Increased key height and size for tablets & large displays
-    val baseHeightDp = when {
-        isLaptopLayout -> if (isTablet) 60 else 42
-        isSinhala -> if (isTablet) 62 else 45
-        else -> if (isTablet) 76 else 54
+    val currentRows = when (layoutMode) {
+        KeyboardLayoutMode.TEXT -> {
+            if (isSinhala) {
+                KeyboardLayoutGenerator.getSinhalaRows(
+                    selectedLetter = selectedSinhalaLetter,
+                    showLanguageSwitchKey = hasMultipleLanguages
+                )
+            } else if (isSinhalaTranslit) {
+                KeyboardLayoutGenerator.getQwertyRows(
+                    shiftState = shiftState,
+                    holdForSymbols = holdForSymbolsEnabled,
+                    languageDisplayName = "සිංහල (Singlish)",
+                    includeNumberRow = numberRowEnabled,
+                    showLanguageSwitchKey = hasMultipleLanguages
+                )
+            } else {
+                KeyboardLayoutGenerator.getQwertyRows(
+                    shiftState = shiftState,
+                    holdForSymbols = holdForSymbolsEnabled,
+                    languageDisplayName = "English",
+                    includeNumberRow = numberRowEnabled,
+                    showLanguageSwitchKey = hasMultipleLanguages
+                )
+            }
+        }
+        KeyboardLayoutMode.SYMBOLS_1 -> KeyboardLayoutGenerator.getSymbols1Rows(
+            languageDisplayName = if (currentLanguage == "si" || currentLanguage == "si-trans") "සිංහල" else "English",
+            holdForSymbols = holdForSymbolsEnabled
+        )
+        KeyboardLayoutMode.SYMBOLS_2 -> KeyboardLayoutGenerator.getSymbols2Rows(
+            languageDisplayName = if (currentLanguage == "si" || currentLanguage == "si-trans") "සිංහල" else "English",
+            holdForSymbols = holdForSymbolsEnabled
+        )
+        KeyboardLayoutMode.NUMPAD -> KeyboardLayoutGenerator.getNumpadRows(
+            holdForSymbols = holdForSymbolsEnabled
+        )
+        KeyboardLayoutMode.EXTENDED_PC -> KeyboardLayoutGenerator.getCompleteLaptopRows(
+            shiftState = shiftState,
+            isCtrlActive = isCtrlActive,
+            isAltActive = isAltActive,
+            languageDisplayName = if (currentLanguage == "si") "සිංහල" else "English"
+        )
+        else -> KeyboardLayoutGenerator.getQwertyRows(shiftState, holdForSymbols = holdForSymbolsEnabled, showLanguageSwitchKey = hasMultipleLanguages)
     }
-    val calculatedHeightDp = (baseHeightDp * effectiveScale).toInt()
 
-    // Increased spacing between keys for tablets
-    val keyHorizontalPadding = if (isTablet) (5.0f * effectiveScale).coerceAtLeast(3.5f) else 3.5f
-    val keyVerticalPadding = if (isTablet) (5.0f * effectiveScale).coerceAtLeast(3.5f) else 3.8f
-    val keyCornerRadius = if (isTablet) (13 * effectiveScale).toInt().coerceAtLeast(8) else 10
-    val rowVerticalPadding = if (isTablet) (3.0f * effectiveScale).dp else 1.8.dp
+    val showLaptopBar = isLaptopBarVisible && (
+        layoutMode != KeyboardLayoutMode.EMOJI &&
+            layoutMode != KeyboardLayoutMode.CLIPBOARD &&
+            layoutMode != KeyboardLayoutMode.SETTINGS &&
+            layoutMode != KeyboardLayoutMode.STICKERS &&
+            layoutMode != KeyboardLayoutMode.VOICE_TYPING &&
+            layoutMode != KeyboardLayoutMode.EXTENDED_PC
+        )
+    val showToolbar = layoutMode != KeyboardLayoutMode.EXTENDED_PC
+    val showShortcutBar = matchingShortcuts.isNotEmpty() && layoutMode == KeyboardLayoutMode.TEXT
+    val showAutoSuggest = autoSuggestWordsEnabled && layoutMode in listOf(
+        KeyboardLayoutMode.TEXT,
+        KeyboardLayoutMode.SYMBOLS_1,
+        KeyboardLayoutMode.SYMBOLS_2,
+        KeyboardLayoutMode.NUMPAD
+    )
 
-    // Scaled font sizes for tablets
-    val calculatedFontSize = when {
-        isLaptopLayout -> if (isTablet) (18f * effectiveScale) else 13f
-        isSinhala -> if (isTablet) (26f * effectiveScale) else 19f
-        else -> if (isTablet) ((keyFontSize * 1.35f) * effectiveScale).coerceAtLeast(27f) else keyFontSize
+    // Tablet: lock total keyboard height to 35% of display height across all layouts and remove bottom space
+    val tabletTargetTotalHeightDp = screenHeightDp.toFloat().coerceAtLeast(360f) * 0.35f
+    val tabletToolbarHeightDp = if (showToolbar) (tabletTargetTotalHeightDp * 0.12f).coerceIn(32f, 44f) else 0f
+    val tabletShortcutBarHeightDp = if (showShortcutBar) 32f else 0f
+    val tabletAutoSuggestHeightDp = if (showAutoSuggest) (tabletTargetTotalHeightDp * 0.11f).coerceIn(28f, 40f) else 0f
+    val tabletBodyHeightDp = (
+        tabletTargetTotalHeightDp -
+            tabletToolbarHeightDp -
+            tabletShortcutBarHeightDp -
+            tabletAutoSuggestHeightDp
+        ).coerceAtLeast(96f)
+
+    val mainRowCount = currentRows.size.coerceAtLeast(1)
+    val tabletGridVertPadDp = 1.0f
+    val tabletRowVertPadFloat = (tabletBodyHeightDp * 0.004f).coerceIn(0.8f, 1.8f)
+    val tabletLaptopContainerVertPadDp = 1.0f
+    val tabletLaptopRowVertPadDp = 0.8f
+    val tabletFixedPadDp = (tabletGridVertPadDp * 2f) +
+        (mainRowCount * 2f * tabletRowVertPadFloat) +
+        if (showLaptopBar) (tabletLaptopContainerVertPadDp * 2f + tabletLaptopRowVertPadDp * 4f) else 0f
+    val tabletRowDivisor = mainRowCount + if (showLaptopBar) 1.56f else 0f
+    val tabletMainRowExactHeightDp = ((tabletBodyHeightDp - tabletFixedPadDp).coerceAtLeast(72f)) / tabletRowDivisor
+    val tabletLaptopRowExactHeightDp = if (showLaptopBar) tabletMainRowExactHeightDp * 0.78f else 0f
+    val tabletLaptopTotalHeightDp = if (showLaptopBar) {
+        (tabletLaptopRowExactHeightDp * 2f) + (tabletLaptopContainerVertPadDp * 2f) + (tabletLaptopRowVertPadDp * 4f)
+    } else {
+        0f
     }
-    val calculatedAltFontSize = if (isTablet) (altKeyFontSize * 1.25f * effectiveScale).coerceAtLeast(12f) else altKeyFontSize
+    val tabletGridBodyHeightDp = (tabletBodyHeightDp - tabletLaptopTotalHeightDp).coerceAtLeast(72f)
+    val tabletKeyScaleRatio = (tabletMainRowExactHeightDp / 62f).coerceIn(0.45f, 1.35f)
+
+    val calculatedHeightDp = if (isTablet) {
+        tabletMainRowExactHeightDp.toInt().coerceAtLeast(24)
+    } else {
+        when {
+            isLaptopLayout -> 42
+            isSinhala -> 45
+            else -> 54
+        }
+    }
+
+    val keyHorizontalPadding = if (isTablet) (4.0f * tabletKeyScaleRatio).coerceIn(2.0f, 5.5f) else 3.5f
+    val keyVerticalPadding = if (isTablet) (tabletMainRowExactHeightDp * 0.055f).coerceIn(1.5f, 4.0f) else 3.8f
+    val keyCornerRadius = if (isTablet) (10f * tabletKeyScaleRatio).toInt().coerceIn(6, 13) else 10
+    val rowVerticalPadding = if (isTablet) tabletRowVertPadFloat.dp else 1.8.dp
+
+    val calculatedFontSize = if (isTablet) {
+        when {
+            isLaptopLayout -> (tabletMainRowExactHeightDp * 0.34f).coerceIn(11f, 20f)
+            isSinhala -> (tabletMainRowExactHeightDp * 0.42f).coerceIn(14f, 26f)
+            else -> minOf(keyFontSize * 1.25f, tabletMainRowExactHeightDp * 0.44f).coerceIn(14f, 28f)
+        }
+    } else {
+        when {
+            isLaptopLayout -> 13f
+            isSinhala -> 19f
+            else -> keyFontSize
+        }
+    }
+    val calculatedAltFontSize = if (isTablet) {
+        minOf(altKeyFontSize * 1.1f, tabletMainRowExactHeightDp * 0.22f).coerceIn(8.5f, 14f)
+    } else {
+        altKeyFontSize
+    }
+    val effectiveContainerWidthDp = if (isVeryWide) minOf(screenWidthDp.toFloat(), 1080f) else screenWidthDp.toFloat()
 
     Box(
         modifier = Modifier
@@ -428,11 +534,12 @@ fun KeyProKeyboardView(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = if (isVeryWide) 1080.dp else androidx.compose.ui.unit.Dp.Unspecified)
+                .then(if (isTablet) Modifier.height(tabletTargetTotalHeightDp.dp) else Modifier)
                 .background(colors.background)
         ) {
             // Laptop Keys Bar (Top row: Esc, Tab, Ctrl, Alt, Arrow keys)
             AnimatedVisibility(
-                visible = isLaptopBarVisible && (layoutMode != KeyboardLayoutMode.EMOJI && layoutMode != KeyboardLayoutMode.CLIPBOARD && layoutMode != KeyboardLayoutMode.SETTINGS && layoutMode != KeyboardLayoutMode.STICKERS && layoutMode != KeyboardLayoutMode.VOICE_TYPING && layoutMode != KeyboardLayoutMode.EXTENDED_PC),
+                visible = showLaptopBar,
                 enter = expandVertically(),
                 exit = shrinkVertically()
             ) {
@@ -440,18 +547,21 @@ fun KeyProKeyboardView(
                     colors = colors,
                     isCtrlActive = isCtrlActive,
                     isAltActive = isAltActive,
-                    heightDp = if (isTablet) (56 * effectiveScale).toInt() else 42,
+                    heightDp = if (isTablet) tabletLaptopRowExactHeightDp.toInt().coerceAtLeast(20) else 42,
                     horizontalPaddingDp = keyHorizontalPadding,
-                    verticalPaddingDp = keyVerticalPadding,
+                    verticalPaddingDp = if (isTablet) (tabletLaptopRowExactHeightDp * 0.05f).coerceIn(1.2f, 3.0f) else keyVerticalPadding,
                     cornerRadiusDp = keyCornerRadius,
-                    fontSize = if (isTablet) (16.5f * effectiveScale) else 13f,
+                    fontSize = if (isTablet) (tabletLaptopRowExactHeightDp * 0.36f).coerceIn(10.5f, 17f) else 13f,
+                    exactRowHeightDp = if (isTablet) tabletLaptopRowExactHeightDp.dp else null,
+                    containerVerticalPaddingDp = if (isTablet) tabletLaptopContainerVertPadDp else 2.0f,
+                    rowVerticalPaddingDp = if (isTablet) tabletLaptopRowVertPadDp else (keyVerticalPadding * 0.35f),
                     onKeyClick = { handleKeyAction(it.action) }
                 )
             }
 
         // Toolbar: Laptop switch, Extended PC keys, Direct Paste, Clipboard, Emoji / Stickers, Voice Typing, Settings
         // In laptop keyboard mode, do not show the top icon bar
-        if (layoutMode != KeyboardLayoutMode.EXTENDED_PC) {
+        if (showToolbar) {
             KeyboardToolbar(
                 colors = colors,
                 isLaptopBarVisible = isLaptopBarVisible,
@@ -462,6 +572,7 @@ fun KeyProKeyboardView(
                 isTablet = isTablet,
                 tabletSplitActive = tabletSplitEnabled,
                 tabletHalfSizeActive = tabletHalfSizeEnabled,
+                barHeightDp = if (isTablet) tabletToolbarHeightDp.dp else null,
                 onCycleTabletLayout = {
                     keyboardPrefs.cycleTabletLayoutStage()
                 },
@@ -514,14 +625,14 @@ fun KeyProKeyboardView(
 
         // Shortcut suggestion bar (when shortcut matches query)
         AnimatedVisibility(
-            visible = matchingShortcuts.isNotEmpty() && layoutMode == KeyboardLayoutMode.TEXT,
+            visible = showShortcutBar,
             enter = expandVertically(),
             exit = shrinkVertically()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(if (isTablet) tabletShortcutBarHeightDp.dp else 36.dp)
                     .background(colors.toolbarBackground)
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp),
@@ -577,7 +688,7 @@ fun KeyProKeyboardView(
         // Auto Suggest Words Feature - Show 3 Suggested Words on Top (toggleable in settings)
         // Displays 3 suggestions with user typing history frequency prioritization
         // Tapping replaces the word. User typing space/enter leaves typed word unchanged.
-        if (autoSuggestWordsEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2, KeyboardLayoutMode.NUMPAD)) {
+        if (showAutoSuggest) {
             val suggestionsToDisplay = remember(suggestedWords) {
                 val list = suggestedWords.toMutableList()
                 while (list.size < 3) {
@@ -589,7 +700,7 @@ fun KeyProKeyboardView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isTablet) 50.dp else 40.dp)
+                    .height(if (isTablet) tabletAutoSuggestHeightDp.dp else 40.dp)
                     .background(colors.toolbarBackground.copy(alpha = 0.95f))
                     .padding(horizontal = if (isTablet) 8.dp else 4.dp, vertical = 2.dp)
                     .testTag("row_auto_suggest_words"),
@@ -676,7 +787,8 @@ fun KeyProKeyboardView(
                         coroutineScope.launch { stickerRepo.deleteSticker(sticker) }
                     },
                     onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT },
-                    onBackspace = { handleKeyAction(KeyAction.Backspace) }
+                    onBackspace = { handleKeyAction(KeyAction.Backspace) },
+                    panelHeightDp = if (isTablet) tabletBodyHeightDp.dp else null
                 )
             }
             KeyboardLayoutMode.CLIPBOARD -> {
@@ -692,13 +804,15 @@ fun KeyProKeyboardView(
                     onDeleteSnippet = onDeleteSnippet,
                     onSaveSnippet = onSaveSnippet,
                     onClearHistory = onClearHistory,
-                    onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT }
+                    onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT },
+                    panelHeightDp = if (isTablet) tabletBodyHeightDp.dp else null
                 )
             }
             KeyboardLayoutMode.SETTINGS -> {
                 InKeyboardSettingsView(
                     colors = colors,
-                    onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT }
+                    onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT },
+                    panelHeightDp = if (isTablet) tabletBodyHeightDp.dp else null
                 )
             }
             KeyboardLayoutMode.STICKERS -> {
@@ -728,7 +842,8 @@ fun KeyProKeyboardView(
                         coroutineScope.launch { stickerRepo.deleteSticker(sticker) }
                     },
                     onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT },
-                    onBackspace = { handleKeyAction(KeyAction.Backspace) }
+                    onBackspace = { handleKeyAction(KeyAction.Backspace) },
+                    panelHeightDp = if (isTablet) tabletBodyHeightDp.dp else null
                 )
             }
             KeyboardLayoutMode.VOICE_TYPING -> {
@@ -741,58 +856,12 @@ fun KeyProKeyboardView(
                     onBackspace = { handleKeyAction(KeyAction.Backspace) },
                     onEnter = { handleKeyAction(KeyAction.Enter) },
                     onSpace = { handleKeyAction(KeyAction.Space) },
-                    onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT }
+                    onBackToLetters = { layoutMode = KeyboardLayoutMode.TEXT },
+                    panelHeightDp = if (isTablet) tabletBodyHeightDp.dp else null
                 )
             }
             else -> {
                 // Layout is either TEXT, SYMBOLS_1, SYMBOLS_2, NUMPAD, or EXTENDED_PC
-                val isSinhala = currentLanguage == "si" && layoutMode == KeyboardLayoutMode.TEXT
-                val isSinhalaTranslit = currentLanguage == "si-trans" && layoutMode == KeyboardLayoutMode.TEXT
-                val hasMultipleLanguages = installedLanguages.size > 1
-                val currentRows = when (layoutMode) {
-                    KeyboardLayoutMode.TEXT -> {
-                        if (isSinhala) {
-                            KeyboardLayoutGenerator.getSinhalaRows(
-                                selectedLetter = selectedSinhalaLetter,
-                                showLanguageSwitchKey = hasMultipleLanguages
-                            )
-                        } else if (isSinhalaTranslit) {
-                            KeyboardLayoutGenerator.getQwertyRows(
-                                shiftState = shiftState,
-                                holdForSymbols = holdForSymbolsEnabled,
-                                languageDisplayName = "සිංහල (Singlish)",
-                                includeNumberRow = numberRowEnabled,
-                                showLanguageSwitchKey = hasMultipleLanguages
-                            )
-                        } else {
-                            KeyboardLayoutGenerator.getQwertyRows(
-                                shiftState = shiftState,
-                                holdForSymbols = holdForSymbolsEnabled,
-                                languageDisplayName = "English",
-                                includeNumberRow = numberRowEnabled,
-                                showLanguageSwitchKey = hasMultipleLanguages
-                            )
-                        }
-                    }
-                    KeyboardLayoutMode.SYMBOLS_1 -> KeyboardLayoutGenerator.getSymbols1Rows(
-                        languageDisplayName = if (currentLanguage == "si" || currentLanguage == "si-trans") "සිංහල" else "English",
-                        holdForSymbols = holdForSymbolsEnabled
-                    )
-                    KeyboardLayoutMode.SYMBOLS_2 -> KeyboardLayoutGenerator.getSymbols2Rows(
-                        languageDisplayName = if (currentLanguage == "si" || currentLanguage == "si-trans") "සිංහල" else "English",
-                        holdForSymbols = holdForSymbolsEnabled
-                    )
-                    KeyboardLayoutMode.NUMPAD -> KeyboardLayoutGenerator.getNumpadRows(
-                        holdForSymbols = holdForSymbolsEnabled
-                    )
-                    KeyboardLayoutMode.EXTENDED_PC -> KeyboardLayoutGenerator.getCompleteLaptopRows(
-                        shiftState = shiftState,
-                        isCtrlActive = isCtrlActive,
-                        isAltActive = isAltActive,
-                        languageDisplayName = if (currentLanguage == "si") "සිංහල" else "English"
-                    )
-                    else -> KeyboardLayoutGenerator.getQwertyRows(shiftState, holdForSymbols = holdForSymbolsEnabled, showLanguageSwitchKey = hasMultipleLanguages)
-                }
 
                 val gridCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 val latestHandleKeyAction by rememberUpdatedState(::handleKeyAction)
@@ -828,16 +897,19 @@ fun KeyProKeyboardView(
                         if (tabletSplitEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2)) {
                             val baseGap = if (isVeryWide) 160.dp else (if (isTablet) 110.dp else 48.dp)
                             val scaledGap = baseGap * (splitKeyboardSizePercent / 100f)
+                            val splitKeyHorizPad = if (isTablet && splitKeyboardSizePercent > 160f) minOf(keyHorizontalPadding, 2.5f) else keyHorizontalPadding
                             TabletSplitKeyboardRows(
                                 rows = currentRows,
                                 colors = colors,
                                 calculatedHeightDp = calculatedHeightDp,
+                                exactHeightDp = if (isTablet) tabletMainRowExactHeightDp.dp else null,
                                 calculatedFontSize = calculatedFontSize,
                                 calculatedAltFontSize = calculatedAltFontSize,
-                                keyHorizontalPadding = keyHorizontalPadding,
+                                keyHorizontalPadding = splitKeyHorizPad,
                                 keyVerticalPadding = keyVerticalPadding,
                                 keyCornerRadius = keyCornerRadius,
                                 rowVerticalPadding = rowVerticalPadding,
+                                containerVerticalPaddingDp = if (isTablet) tabletGridVertPadDp else 2.0f,
                                 gapWidthDp = scaledGap,
                                 holdForSymbolsEnabled = holdForSymbolsEnabled,
                                 onKeyClick = { handleKeyAction(it.action) },
@@ -850,18 +922,29 @@ fun KeyProKeyboardView(
                                 }
                             )
                         } else if (tabletHalfSizeEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2)) {
+                            val halfFontSize = if (isTablet) {
+                                minOf(calculatedFontSize, (effectiveContainerWidthDp * 0.33f / 17.5f)).coerceIn(11f, 20f)
+                            } else {
+                                calculatedFontSize
+                            }
+                            val halfAltFontSize = if (isTablet) minOf(calculatedAltFontSize, 9f) else calculatedAltFontSize
+                            val halfHorizPad = if (isTablet) 1.2f else keyHorizontalPadding
                             TabletHalfSizeKeyboardRows(
                                 rows = currentRows,
                                 colors = colors,
+                                isTablet = isTablet,
                                 side = tabletHalfSide,
                                 halfSizePercent = halfKeyboardSizePercent,
                                 calculatedHeightDp = calculatedHeightDp,
-                                calculatedFontSize = calculatedFontSize,
-                                calculatedAltFontSize = calculatedAltFontSize,
-                                keyHorizontalPadding = keyHorizontalPadding,
+                                exactHeightDp = if (isTablet) tabletMainRowExactHeightDp.dp else null,
+                                bodyHeightDp = if (isTablet) tabletGridBodyHeightDp.dp else null,
+                                calculatedFontSize = halfFontSize,
+                                calculatedAltFontSize = halfAltFontSize,
+                                keyHorizontalPadding = halfHorizPad,
                                 keyVerticalPadding = keyVerticalPadding,
                                 keyCornerRadius = keyCornerRadius,
                                 rowVerticalPadding = rowVerticalPadding,
+                                containerVerticalPaddingDp = if (isTablet) tabletGridVertPadDp else 2.0f,
                                 holdForSymbolsEnabled = holdForSymbolsEnabled,
                                 onToggleSide = { keyboardPrefs.toggleTabletHalfSide() },
                                 onKeyClick = { handleKeyAction(it.action) },
@@ -877,7 +960,10 @@ fun KeyProKeyboardView(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = if (isTablet) 6.dp else 2.dp, vertical = 2.dp)
+                                    .padding(
+                                        horizontal = if (isTablet) 6.dp else 2.dp,
+                                        vertical = if (isTablet) tabletGridVertPadDp.dp else 2.dp
+                                    )
                             ) {
                                 currentRows.forEach { rowKeys ->
                                     Row(
@@ -890,6 +976,7 @@ fun KeyProKeyboardView(
                                                 key = key,
                                                 colors = colors,
                                                 heightDp = calculatedHeightDp,
+                                                exactHeightDp = if (isTablet) tabletMainRowExactHeightDp.dp else null,
                                                 characterFontSize = calculatedFontSize,
                                                 altCharacterFontSize = calculatedAltFontSize,
                                                 horizontalPaddingDp = keyHorizontalPadding,
@@ -915,12 +1002,13 @@ fun KeyProKeyboardView(
             }
         }
 
-        // Tablet / Large Screen Inset Fix: Prevent bottom row of keys from being covered by the IME switcher / close bar
-        Spacer(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .height(if (isTablet) 58.dp else 22.dp)
-        )
+        if (!isTablet) {
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(22.dp)
+            )
+        }
         }
     }
 }
@@ -930,12 +1018,14 @@ private fun TabletSplitKeyboardRows(
     rows: List<List<KeyItem>>,
     colors: KeyboardColors,
     calculatedHeightDp: Int,
+    exactHeightDp: Dp? = null,
     calculatedFontSize: Float,
     calculatedAltFontSize: Float,
     keyHorizontalPadding: Float,
     keyVerticalPadding: Float,
     keyCornerRadius: Int,
     rowVerticalPadding: Dp,
+    containerVerticalPaddingDp: Float = 2.0f,
     gapWidthDp: Dp,
     holdForSymbolsEnabled: Boolean,
     onKeyClick: (KeyItem) -> Unit,
@@ -944,7 +1034,7 @@ private fun TabletSplitKeyboardRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .padding(horizontal = 8.dp, vertical = containerVerticalPaddingDp.dp)
             .testTag("tablet_split_keyboard_layout")
     ) {
         rows.forEach { rowKeys ->
@@ -973,6 +1063,7 @@ private fun TabletSplitKeyboardRows(
                                 key = key,
                                 colors = colors,
                                 heightDp = calculatedHeightDp,
+                                exactHeightDp = exactHeightDp,
                                 characterFontSize = calculatedFontSize,
                                 altCharacterFontSize = calculatedAltFontSize,
                                 horizontalPaddingDp = keyHorizontalPadding,
@@ -987,6 +1078,7 @@ private fun TabletSplitKeyboardRows(
                             key = leftSpace,
                             colors = colors,
                             heightDp = calculatedHeightDp,
+                            exactHeightDp = exactHeightDp,
                             characterFontSize = calculatedFontSize,
                             altCharacterFontSize = calculatedAltFontSize,
                             horizontalPaddingDp = keyHorizontalPadding,
@@ -1010,6 +1102,7 @@ private fun TabletSplitKeyboardRows(
                             key = rightSpace,
                             colors = colors,
                             heightDp = calculatedHeightDp,
+                            exactHeightDp = exactHeightDp,
                             characterFontSize = calculatedFontSize,
                             altCharacterFontSize = calculatedAltFontSize,
                             horizontalPaddingDp = keyHorizontalPadding,
@@ -1024,6 +1117,7 @@ private fun TabletSplitKeyboardRows(
                                 key = key,
                                 colors = colors,
                                 heightDp = calculatedHeightDp,
+                                exactHeightDp = exactHeightDp,
                                 characterFontSize = calculatedFontSize,
                                 altCharacterFontSize = calculatedAltFontSize,
                                 horizontalPaddingDp = keyHorizontalPadding,
@@ -1057,6 +1151,7 @@ private fun TabletSplitKeyboardRows(
                                 key = key,
                                 colors = colors,
                                 heightDp = calculatedHeightDp,
+                                exactHeightDp = exactHeightDp,
                                 characterFontSize = calculatedFontSize,
                                 altCharacterFontSize = calculatedAltFontSize,
                                 horizontalPaddingDp = keyHorizontalPadding,
@@ -1080,6 +1175,7 @@ private fun TabletSplitKeyboardRows(
                                 key = key,
                                 colors = colors,
                                 heightDp = calculatedHeightDp,
+                                exactHeightDp = exactHeightDp,
                                 characterFontSize = calculatedFontSize,
                                 altCharacterFontSize = calculatedAltFontSize,
                                 horizontalPaddingDp = keyHorizontalPadding,
@@ -1101,15 +1197,19 @@ private fun TabletSplitKeyboardRows(
 private fun TabletHalfSizeKeyboardRows(
     rows: List<List<KeyItem>>,
     colors: KeyboardColors,
+    isTablet: Boolean = false,
     side: String,
     halfSizePercent: Float = 66f,
     calculatedHeightDp: Int,
+    exactHeightDp: Dp? = null,
+    bodyHeightDp: Dp? = null,
     calculatedFontSize: Float,
     calculatedAltFontSize: Float,
     keyHorizontalPadding: Float,
     keyVerticalPadding: Float,
     keyCornerRadius: Int,
     rowVerticalPadding: Dp,
+    containerVerticalPaddingDp: Float = 2.0f,
     holdForSymbolsEnabled: Boolean,
     onToggleSide: () -> Unit,
     onKeyClick: (KeyItem) -> Unit,
@@ -1119,7 +1219,7 @@ private fun TabletHalfSizeKeyboardRows(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 2.dp)
+                .padding(vertical = containerVerticalPaddingDp.dp)
         ) {
             rows.forEach { rowKeys ->
                 Row(
@@ -1132,6 +1232,7 @@ private fun TabletHalfSizeKeyboardRows(
                             key = key,
                             colors = colors,
                             heightDp = calculatedHeightDp,
+                            exactHeightDp = exactHeightDp,
                             characterFontSize = calculatedFontSize,
                             altCharacterFontSize = calculatedAltFontSize,
                             horizontalPaddingDp = keyHorizontalPadding,
@@ -1151,15 +1252,16 @@ private fun TabletHalfSizeKeyboardRows(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .then(if (isTablet && bodyHeightDp != null) Modifier.height(bodyHeightDp) else Modifier)
+                .padding(horizontal = 6.dp, vertical = if (isTablet) 2.dp else 4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isTablet) 4.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Side switch button
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .then(if (isTablet && bodyHeightDp != null) Modifier.weight(0.18f) else Modifier.height(38.dp))
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.functionKeyBackground)
                     .clickable { onToggleSide() }
@@ -1179,7 +1281,13 @@ private fun TabletHalfSizeKeyboardRows(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height((calculatedHeightDp * 1.55f).dp)
+                    .then(
+                        if (isTablet && bodyHeightDp != null) {
+                            Modifier.weight(0.38f)
+                        } else {
+                            Modifier.height((calculatedHeightDp * 1.55f).dp)
+                        }
+                    )
                     .clip(RoundedCornerShape(keyCornerRadius.dp))
                     .background(colors.letterKeyBackground)
                     .clickable {
@@ -1211,13 +1319,15 @@ private fun TabletHalfSizeKeyboardRows(
 
             // Quick Actions: Backspace & Enter
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isTablet && bodyHeightDp != null) Modifier.weight(0.26f) else Modifier),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(calculatedHeightDp.dp)
+                        .then(if (isTablet && bodyHeightDp != null) Modifier.fillMaxHeight() else Modifier.height(calculatedHeightDp.dp))
                         .clip(RoundedCornerShape(keyCornerRadius.dp))
                         .background(colors.functionKeyBackground)
                         .clickable {
@@ -1238,7 +1348,7 @@ private fun TabletHalfSizeKeyboardRows(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(calculatedHeightDp.dp)
+                        .then(if (isTablet && bodyHeightDp != null) Modifier.fillMaxHeight() else Modifier.height(calculatedHeightDp.dp))
                         .clip(RoundedCornerShape(keyCornerRadius.dp))
                         .background(colors.enterKeyBackground)
                         .clickable {
@@ -1259,13 +1369,15 @@ private fun TabletHalfSizeKeyboardRows(
 
             // Cursor Navigation row
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isTablet && bodyHeightDp != null) Modifier.weight(0.18f) else Modifier),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .then(if (isTablet && bodyHeightDp != null) Modifier.fillMaxHeight() else Modifier.height(36.dp))
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.functionKeyBackground)
                         .clickable {
@@ -1284,7 +1396,7 @@ private fun TabletHalfSizeKeyboardRows(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .then(if (isTablet && bodyHeightDp != null) Modifier.fillMaxHeight() else Modifier.height(36.dp))
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.functionKeyBackground)
                         .clickable {
@@ -1304,15 +1416,15 @@ private fun TabletHalfSizeKeyboardRows(
         }
     }
 
-    val keysWeight = (halfSizePercent / 100f).coerceIn(0.45f, 0.85f)
+    val keysWeight = if (isTablet) 0.33f else (halfSizePercent / 100f).coerceIn(0.33f, 0.85f)
     val toolsWeight = (1f - keysWeight).coerceAtLeast(0.15f)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp)
+            .padding(horizontal = if (isTablet) 4.dp else 6.dp)
             .testTag("tablet_half_size_keyboard_layout"),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = if (isTablet) Alignment.Top else Alignment.CenterVertically
     ) {
         if (side == "left") {
             Box(modifier = Modifier.weight(keysWeight)) {

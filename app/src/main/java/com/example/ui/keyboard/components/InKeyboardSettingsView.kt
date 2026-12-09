@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AppDatabase
@@ -81,7 +82,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun InKeyboardSettingsView(
     colors: KeyboardColors,
-    onBackToLetters: () -> Unit
+    onBackToLetters: () -> Unit,
+    panelHeightDp: Dp? = null
 ) {
     val context = LocalContext.current
     val keyboardPrefs = remember { KeyboardPreferences.getInstance(context) }
@@ -109,7 +111,7 @@ fun InKeyboardSettingsView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(290.dp)
+            .height(panelHeightDp ?: 290.dp)
             .background(colors.background)
     ) {
         // Top Navigation Bar
@@ -426,8 +428,9 @@ fun InKeyboardSettingsView(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Split & Half-Size Keyboard Ergonomics
-                        val tabletSplitEnabled by keyboardPrefs.tabletSplitEnabled.collectAsState()
-                        val tabletHalfSizeEnabled by keyboardPrefs.tabletHalfSizeEnabled.collectAsState()
+                        val themeConfig = androidx.compose.ui.platform.LocalConfiguration.current
+                        val isTablet = themeConfig.screenWidthDp >= 600 || themeConfig.smallestScreenWidthDp >= 600
+                        val splitMax = if (isTablet) 250f else 150f
                         val splitKeyboardSizePercent by keyboardPrefs.splitKeyboardSizePercent.collectAsState()
                         val halfKeyboardSizePercent by keyboardPrefs.halfKeyboardSizePercent.collectAsState()
 
@@ -455,16 +458,16 @@ fun InKeyboardSettingsView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Split Middle Space: ${splitKeyboardSizePercent.toInt()}%",
+                                text = "Split Middle Space: ${splitKeyboardSizePercent.coerceIn(50f, splitMax).toInt()}%",
                                 color = colors.letterKeySecondaryTextColor,
                                 fontSize = 10.5.sp
                             )
                         }
                         Slider(
-                            value = splitKeyboardSizePercent,
+                            value = splitKeyboardSizePercent.coerceIn(50f, splitMax),
                             onValueChange = { keyboardPrefs.setSplitKeyboardSizePercent(it) },
-                            valueRange = 50f..150f,
-                            steps = 9,
+                            valueRange = 50f..splitMax,
+                            steps = if (isTablet) 19 else 9,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("slider_split_keyboard_size_inline"),
@@ -483,25 +486,31 @@ fun InKeyboardSettingsView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Half Keyboard Keys Width: ${halfKeyboardSizePercent.toInt()}%",
+                                text = if (isTablet) {
+                                    "Half Keyboard Keys Width: 33% (Fixed)"
+                                } else {
+                                    "Half Keyboard Keys Width: ${halfKeyboardSizePercent.coerceIn(33f, 85f).toInt()}%"
+                                },
                                 color = colors.letterKeySecondaryTextColor,
                                 fontSize = 10.5.sp
                             )
                         }
-                        Slider(
-                            value = halfKeyboardSizePercent,
-                            onValueChange = { keyboardPrefs.setHalfKeyboardSizePercent(it) },
-                            valueRange = 50f..85f,
-                            steps = 6,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("slider_half_keyboard_size_inline"),
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.enterKeyBackground,
-                                activeTrackColor = colors.enterKeyBackground,
-                                inactiveTrackColor = colors.functionKeyBackground
+                        if (!isTablet) {
+                            Slider(
+                                value = halfKeyboardSizePercent.coerceIn(33f, 85f),
+                                onValueChange = { keyboardPrefs.setHalfKeyboardSizePercent(it) },
+                                valueRange = 33f..85f,
+                                steps = 12,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("slider_half_keyboard_size_inline"),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.enterKeyBackground,
+                                    activeTrackColor = colors.enterKeyBackground,
+                                    inactiveTrackColor = colors.functionKeyBackground
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -670,34 +679,6 @@ fun InKeyboardSettingsView(
                             colors = colors,
                             testTag = "switch_hide_physical_keyboard_inline"
                         )
-
-                        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-                        val isTablet = configuration.screenWidthDp >= 600 || configuration.smallestScreenWidthDp >= 600
-                        val tabletSplitEnabled by keyboardPrefs.tabletSplitEnabled.collectAsState()
-                        val tabletHalfSizeEnabled by keyboardPrefs.tabletHalfSizeEnabled.collectAsState()
-
-                        if (isTablet) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            SettingToggleRow(
-                                icon = Icons.Default.Laptop,
-                                title = "Split Mode (Tablets Only)",
-                                subtitle = "Keys split for thumbs with space on either side",
-                                checked = tabletSplitEnabled,
-                                onCheckedChange = { keyboardPrefs.setTabletSplitEnabled(it) },
-                                colors = colors,
-                                testTag = "switch_tablet_split_inline"
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            SettingToggleRow(
-                                icon = Icons.Default.Keyboard,
-                                title = "Half-Size Keyboard",
-                                subtitle = "Keys on one side, space & tools on the other",
-                                checked = tabletHalfSizeEnabled,
-                                onCheckedChange = { keyboardPrefs.setTabletHalfSizeEnabled(it) },
-                                colors = colors,
-                                testTag = "switch_tablet_half_size_inline"
-                            )
-                        }
                     }
                 }
 

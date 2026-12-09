@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -79,7 +80,8 @@ fun InKeyboardClipboardView(
     onDeleteSnippet: (Long) -> Unit,
     onSaveSnippet: (title: String, content: String, isPinned: Boolean, category: String, shortcut: String) -> Unit,
     onClearHistory: () -> Unit = {},
-    onBackToLetters: () -> Unit
+    onBackToLetters: () -> Unit,
+    panelHeightDp: Dp? = null
 ) {
     val context = LocalContext.current
     val prefs = remember { com.example.ui.keyboard.util.KeyboardPreferences.getInstance(context) }
@@ -141,7 +143,7 @@ fun InKeyboardClipboardView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(290.dp)
+            .height(panelHeightDp ?: 290.dp)
             .background(colors.background)
     ) {
         // Top Navigation Bar

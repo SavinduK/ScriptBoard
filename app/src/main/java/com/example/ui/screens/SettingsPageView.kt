@@ -607,8 +607,8 @@ fun SettingsPageView(
 
                         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                         val isTablet = configuration.screenWidthDp >= 600 || configuration.smallestScreenWidthDp >= 600
+                        val splitMax = if (isTablet) 250f else 150f
                         val keyboardPrefs = remember { com.example.ui.keyboard.util.KeyboardPreferences.getInstance(context) }
-                        val tabletSplitEnabled by keyboardPrefs.tabletSplitEnabled.collectAsState()
                         val tabletHalfSizeEnabled by keyboardPrefs.tabletHalfSizeEnabled.collectAsState()
                         val tabletHalfSide by keyboardPrefs.tabletHalfSide.collectAsState()
                         val splitKeyboardSizePercent by keyboardPrefs.splitKeyboardSizePercent.collectAsState()
@@ -621,19 +621,6 @@ fun SettingsPageView(
                             color = colors.enterKeyBackground,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Split Mode Toggle
-                        SettingsPageToggle(
-                            icon = Icons.Default.Devices,
-                            title = "Split Keyboard Mode",
-                            subtitle = "Separates keys for left and right thumb typing with middle space keys on either side",
-                            checked = tabletSplitEnabled,
-                            onCheckedChange = { keyboardPrefs.setTabletSplitEnabled(it) },
-                            colors = colors,
-                            testTag = "switch_tablet_split_mode"
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -651,17 +638,17 @@ fun SettingsPageView(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${splitKeyboardSizePercent.toInt()}%",
+                                text = "${splitKeyboardSizePercent.coerceIn(50f, splitMax).toInt()}%",
                                 color = colors.enterKeyBackground,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Slider(
-                            value = splitKeyboardSizePercent,
+                            value = splitKeyboardSizePercent.coerceIn(50f, splitMax),
                             onValueChange = { keyboardPrefs.setSplitKeyboardSizePercent(it) },
-                            valueRange = 50f..150f,
-                            steps = 9,
+                            valueRange = 50f..splitMax,
+                            steps = if (isTablet) 19 else 9,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("slider_split_keyboard_size"),
@@ -672,22 +659,9 @@ fun SettingsPageView(
                             )
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Half-Size Keyboard Toggle
-                        SettingsPageToggle(
-                            icon = Icons.Default.Keyboard,
-                            title = "Half-Size Keyboard",
-                            subtitle = "Compact one-handed keyboard on one side, space & quick actions on the other",
-                            checked = tabletHalfSizeEnabled,
-                            onCheckedChange = { keyboardPrefs.setTabletHalfSizeEnabled(it) },
-                            colors = colors,
-                            testTag = "switch_tablet_half_size"
-                        )
-
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Half-Size percentage slider
+                        // Half-Size percentage indicator / slider
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -700,26 +674,28 @@ fun SettingsPageView(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${halfKeyboardSizePercent.toInt()}%",
+                                text = if (isTablet) "33% (Fixed)" else "${halfKeyboardSizePercent.coerceIn(33f, 85f).toInt()}%",
                                 color = colors.enterKeyBackground,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Slider(
-                            value = halfKeyboardSizePercent,
-                            onValueChange = { keyboardPrefs.setHalfKeyboardSizePercent(it) },
-                            valueRange = 50f..85f,
-                            steps = 6,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("slider_half_keyboard_size"),
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.enterKeyBackground,
-                                activeTrackColor = colors.enterKeyBackground,
-                                inactiveTrackColor = colors.background
+                        if (!isTablet) {
+                            Slider(
+                                value = halfKeyboardSizePercent.coerceIn(33f, 85f),
+                                onValueChange = { keyboardPrefs.setHalfKeyboardSizePercent(it) },
+                                valueRange = 33f..85f,
+                                steps = 12,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("slider_half_keyboard_size"),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.enterKeyBackground,
+                                    activeTrackColor = colors.enterKeyBackground,
+                                    inactiveTrackColor = colors.background
+                                )
                             )
-                        )
+                        }
 
                         if (tabletHalfSizeEnabled) {
                             Spacer(modifier = Modifier.height(8.dp))

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.keyboard.model.KeyboardColors
 
@@ -50,11 +51,12 @@ fun KeyboardToolbar(
     onOpenClipboard: () -> Unit,
     onOpenEmoji: () -> Unit = {},
     onTriggerVoiceType: () -> Unit = {},
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    barHeightDp: Dp? = null
 ) {
-    val barHeight = if (isTablet) 50.dp else 44.dp
-    val btnSize = if (isTablet) 44.dp else 38.dp
-    val iconSize = if (isTablet) 23.dp else 20.dp
+    val barHeight = barHeightDp ?: if (isTablet) 50.dp else 44.dp
+    val btnSize = if (barHeight < 42.dp) 34.dp else if (isTablet) 44.dp else 38.dp
+    val iconSize = if (barHeight < 42.dp) 19.dp else if (isTablet) 23.dp else 20.dp
 
     Row(
         modifier = Modifier

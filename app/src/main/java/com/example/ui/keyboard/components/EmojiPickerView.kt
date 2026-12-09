@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -92,7 +93,8 @@ fun EmojiPickerView(
     onStickerSelected: (StickerEntity) -> Unit = {},
     onDeleteSticker: (StickerEntity) -> Unit = {},
     onBackToLetters: () -> Unit,
-    onBackspace: () -> Unit
+    onBackspace: () -> Unit,
+    panelHeightDp: Dp? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -146,7 +148,7 @@ fun EmojiPickerView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(290.dp)
+            .height(panelHeightDp ?: 290.dp)
             .background(colors.background)
     ) {
         // Top Bar: Back button, Section Switcher (Emojis vs Stickers only), Backspace
