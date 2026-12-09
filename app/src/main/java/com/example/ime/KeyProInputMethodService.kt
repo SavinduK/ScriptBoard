@@ -3,18 +3,24 @@ package com.example.ime
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.hardware.input.InputManager
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -269,12 +275,24 @@ class KeyProInputMethodService : InputMethodService(), LifecycleOwner, ViewModel
                 || config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_YES
     }
 
-    override fun onCreateInputView(): View {
-        window?.window?.decorView?.let { decorView ->
-            decorView.setViewTreeLifecycleOwner(this)
-            decorView.setViewTreeViewModelStoreOwner(this)
-            decorView.setViewTreeSavedStateRegistryOwner(this)
+    private fun configureImeWindowInsets() {
+        window?.window?.let { imeWindow ->
+            WindowCompat.setDecorFitsSystemWindows(imeWindow, false)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                @Suppress("DEPRECATION")
+                imeWindow.navigationBarColor = Color.TRANSPARENT
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                imeWindow.isNavigationBarContrastEnforced = false
+            }
+            imeWindow.decorView.setViewTreeLifecycleOwner(this)
+            imeWindow.decorView.setViewTreeViewModelStoreOwner(this)
+            imeWindow.decorView.setViewTreeSavedStateRegistryOwner(this)
         }
+    }
+
+    override fun onCreateInputView(): View {
+        configureImeWindowInsets()
 
         val composeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@KeyProInputMethodService)
@@ -298,6 +316,14 @@ class KeyProInputMethodService : InputMethodService(), LifecycleOwner, ViewModel
                     keyboardPrefs.getCustomKeyboardColors()
                 } else {
                     KeyboardThemes.getTheme(themeType)
+                }
+
+                val isLightBg = colors.background.luminance() > 0.5f
+                SideEffect {
+                    window?.window?.let { imeWindow ->
+                        WindowCompat.getInsetsController(imeWindow, imeWindow.decorView)
+                            .isAppearanceLightNavigationBars = isLightBg
+                    }
                 }
 
                 KeyProKeyboardView(
@@ -352,6 +378,8 @@ class KeyProInputMethodService : InputMethodService(), LifecycleOwner, ViewModel
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        configureImeWindowInsets()
+        window?.window?.decorView?.let { ViewCompat.requestApplyInsets(it) }
         if (keyboardPrefs.hideOnPhysicalKeyboard.value && isPhysicalKeyboardConnected()) {
             requestHideSelf(0)
             return

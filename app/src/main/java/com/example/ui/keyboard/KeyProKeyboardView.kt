@@ -527,7 +527,8 @@ fun KeyProKeyboardView(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.background),
+            .background(colors.background)
+            .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -1003,11 +1004,7 @@ fun KeyProKeyboardView(
         }
 
         if (!isTablet) {
-            Spacer(
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .height(22.dp)
-            )
+            Spacer(modifier = Modifier.height(22.dp))
         }
         }
     }
