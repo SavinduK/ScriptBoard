@@ -99,6 +99,8 @@ fun InKeyboardSettingsView(
     val keyFontSize by keyboardPrefs.keyFontSize.collectAsState()
     val altKeyFontSize by keyboardPrefs.altKeyFontSize.collectAsState()
     val hideOnPhysicalKeyboard by keyboardPrefs.hideOnPhysicalKeyboard.collectAsState()
+    val allowSplitMode by keyboardPrefs.allowSplitMode.collectAsState()
+    val allowHalfMode by keyboardPrefs.allowHalfMode.collectAsState()
     val currentLang by keyboardPrefs.currentLanguage.collectAsState()
     val installedLangs by keyboardPrefs.installedLanguages.collectAsState()
 
@@ -678,6 +680,32 @@ fun InKeyboardSettingsView(
                             onCheckedChange = { keyboardPrefs.setHideOnPhysicalKeyboard(it) },
                             colors = colors,
                             testTag = "switch_hide_physical_keyboard_inline"
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // Split Keyboard cycle option
+                        SettingToggleRow(
+                            icon = Icons.Default.Devices,
+                            title = "Split Keyboard Option",
+                            subtitle = "Include Split layout when switching via the toolbar icon",
+                            checked = allowSplitMode,
+                            onCheckedChange = { keyboardPrefs.setAllowSplitMode(it) },
+                            colors = colors,
+                            testTag = "switch_allow_split_inline"
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // Half Keyboard cycle option
+                        SettingToggleRow(
+                            icon = Icons.Default.Keyboard,
+                            title = "Half Keyboard Option",
+                            subtitle = "Include Half-size layout when switching via the toolbar icon",
+                            checked = allowHalfMode,
+                            onCheckedChange = { keyboardPrefs.setAllowHalfMode(it) },
+                            colors = colors,
+                            testTag = "switch_allow_half_inline"
                         )
                     }
                 }

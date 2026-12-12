@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,6 +27,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ContentPasteGo
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Laptop
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
@@ -44,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -114,6 +124,8 @@ fun KeyProKeyboardView(
     val autoCapitalizationEnabled by keyboardPrefs.autoCapitalizationEnabled.collectAsState()
     val dynamicTouchZonesEnabled by keyboardPrefs.dynamicTouchZonesEnabled.collectAsState()
 
+    val allowSplitMode by keyboardPrefs.allowSplitMode.collectAsState()
+    val allowHalfMode by keyboardPrefs.allowHalfMode.collectAsState()
     val tabletSplitEnabled by keyboardPrefs.tabletSplitEnabled.collectAsState()
     val tabletHalfSizeEnabled by keyboardPrefs.tabletHalfSizeEnabled.collectAsState()
     val tabletHalfSide by keyboardPrefs.tabletHalfSide.collectAsState()
@@ -449,7 +461,12 @@ fun KeyProKeyboardView(
             layoutMode != KeyboardLayoutMode.VOICE_TYPING &&
             layoutMode != KeyboardLayoutMode.EXTENDED_PC
         )
-    val showToolbar = layoutMode != KeyboardLayoutMode.EXTENDED_PC
+    val isSplitKeyboardActive = tabletSplitEnabled && layoutMode in listOf(
+        KeyboardLayoutMode.TEXT,
+        KeyboardLayoutMode.SYMBOLS_1,
+        KeyboardLayoutMode.SYMBOLS_2
+    )
+    val showToolbar = layoutMode != KeyboardLayoutMode.EXTENDED_PC && !isSplitKeyboardActive
     val showShortcutBar = matchingShortcuts.isNotEmpty() && layoutMode == KeyboardLayoutMode.TEXT
     val showAutoSuggest = autoSuggestWordsEnabled && layoutMode in listOf(
         KeyboardLayoutMode.TEXT,
@@ -573,6 +590,8 @@ fun KeyProKeyboardView(
                 isTablet = isTablet,
                 tabletSplitActive = tabletSplitEnabled,
                 tabletHalfSizeActive = tabletHalfSizeEnabled,
+                allowSplitMode = allowSplitMode,
+                allowHalfMode = allowHalfMode,
                 barHeightDp = if (isTablet) tabletToolbarHeightDp.dp else null,
                 onCycleTabletLayout = {
                     keyboardPrefs.cycleTabletLayoutStage()
@@ -895,13 +914,14 @@ fun KeyProKeyboardView(
                                 }
                             }
                     ) {
-                        if (tabletSplitEnabled && layoutMode in listOf(KeyboardLayoutMode.TEXT, KeyboardLayoutMode.SYMBOLS_1, KeyboardLayoutMode.SYMBOLS_2)) {
+                        if (isSplitKeyboardActive) {
                             val baseGap = if (isVeryWide) 160.dp else (if (isTablet) 110.dp else 48.dp)
-                            val scaledGap = baseGap * (splitKeyboardSizePercent / 100f)
+                            val scaledGap = maxOf(baseGap * (splitKeyboardSizePercent / 100f), if (isTablet) 80.dp else 72.dp)
                             val splitKeyHorizPad = if (isTablet && splitKeyboardSizePercent > 160f) minOf(keyHorizontalPadding, 2.5f) else keyHorizontalPadding
                             TabletSplitKeyboardRows(
                                 rows = currentRows,
                                 colors = colors,
+                                isTablet = isTablet,
                                 calculatedHeightDp = calculatedHeightDp,
                                 exactHeightDp = if (isTablet) tabletMainRowExactHeightDp.dp else null,
                                 calculatedFontSize = calculatedFontSize,
@@ -913,6 +933,50 @@ fun KeyProKeyboardView(
                                 containerVerticalPaddingDp = if (isTablet) tabletGridVertPadDp else 2.0f,
                                 gapWidthDp = scaledGap,
                                 holdForSymbolsEnabled = holdForSymbolsEnabled,
+                                isLaptopBarVisible = isLaptopBarVisible,
+                                isExtendedPcActive = layoutMode == KeyboardLayoutMode.EXTENDED_PC,
+                                isVoiceTypeActive = layoutMode == KeyboardLayoutMode.VOICE_TYPING,
+                                allowSplitMode = allowSplitMode,
+                                allowHalfMode = allowHalfMode,
+                                onCycleTabletLayout = {
+                                    keyboardPrefs.cycleTabletLayoutStage()
+                                },
+                                onToggleLaptopBar = {
+                                    val next = !isLaptopBarVisible
+                                    isLaptopBarVisible = next
+                                    keyboardPrefs.setLaptopBarVisible(next)
+                                },
+                                onToggleExtendedPcKeys = {
+                                    layoutMode = if (layoutMode == KeyboardLayoutMode.EXTENDED_PC) {
+                                        KeyboardLayoutMode.TEXT
+                                    } else {
+                                        KeyboardLayoutMode.EXTENDED_PC
+                                    }
+                                },
+                                onPasteCopiedContent = {
+                                    handleKeyAction(KeyAction.Paste)
+                                },
+                                onOpenClipboard = {
+                                    layoutMode = if (layoutMode == KeyboardLayoutMode.CLIPBOARD) {
+                                        KeyboardLayoutMode.TEXT
+                                    } else {
+                                        KeyboardLayoutMode.CLIPBOARD
+                                    }
+                                },
+                                onTriggerVoiceType = {
+                                    layoutMode = if (layoutMode == KeyboardLayoutMode.VOICE_TYPING) {
+                                        KeyboardLayoutMode.TEXT
+                                    } else {
+                                        KeyboardLayoutMode.VOICE_TYPING
+                                    }
+                                },
+                                onOpenSettings = {
+                                    layoutMode = if (layoutMode == KeyboardLayoutMode.SETTINGS) {
+                                        KeyboardLayoutMode.TEXT
+                                    } else {
+                                        KeyboardLayoutMode.SETTINGS
+                                    }
+                                },
                                 onKeyClick = { handleKeyAction(it.action) },
                                 onKeyLongClick = { clickedKey ->
                                     if (clickedKey.action is KeyAction.Space && installedLanguages.size > 1) {
@@ -1014,6 +1078,7 @@ fun KeyProKeyboardView(
 private fun TabletSplitKeyboardRows(
     rows: List<List<KeyItem>>,
     colors: KeyboardColors,
+    isTablet: Boolean,
     calculatedHeightDp: Int,
     exactHeightDp: Dp? = null,
     calculatedFontSize: Float,
@@ -1025,36 +1090,45 @@ private fun TabletSplitKeyboardRows(
     containerVerticalPaddingDp: Float = 2.0f,
     gapWidthDp: Dp,
     holdForSymbolsEnabled: Boolean,
+    isLaptopBarVisible: Boolean,
+    isExtendedPcActive: Boolean,
+    isVoiceTypeActive: Boolean,
+    allowSplitMode: Boolean,
+    allowHalfMode: Boolean,
+    onCycleTabletLayout: () -> Unit,
+    onToggleLaptopBar: () -> Unit,
+    onToggleExtendedPcKeys: () -> Unit,
+    onPasteCopiedContent: () -> Unit,
+    onOpenClipboard: () -> Unit,
+    onTriggerVoiceType: () -> Unit,
+    onOpenSettings: () -> Unit,
     onKeyClick: (KeyItem) -> Unit,
     onKeyLongClick: (KeyItem) -> Unit
 ) {
-    Column(
+    val effectiveRowHeight = exactHeightDp ?: calculatedHeightDp.dp
+    val middleHeightDp = (effectiveRowHeight + (rowVerticalPadding * 2)) * rows.size
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = containerVerticalPaddingDp.dp)
-            .testTag("tablet_split_keyboard_layout")
+            .testTag("tablet_split_keyboard_layout"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        rows.forEach { rowKeys ->
-            val spaceIndex = rowKeys.indexOfFirst { it.action is KeyAction.Space }
-            if (spaceIndex != -1) {
-                // Bottom row with space: split with middle space keys on either side
-                val spaceKey = rowKeys[spaceIndex]
-                val keysBefore = rowKeys.subList(0, spaceIndex)
-                val keysAfter = rowKeys.subList(spaceIndex + 1, rowKeys.size)
-                val leftSpace = spaceKey.copy(primaryText = " ", weight = 2.2f, testTag = "key_split_space_left")
-                val rightSpace = spaceKey.copy(primaryText = " ", weight = 2.2f, testTag = "key_split_space_right")
-
+        // Left key pane
+        Column(modifier = Modifier.weight(1f)) {
+            rows.forEach { rowKeys ->
+                val spaceIndex = rowKeys.indexOfFirst { it.action is KeyAction.Space }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = rowVerticalPadding),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left half
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    if (spaceIndex != -1) {
+                        val spaceKey = rowKeys[spaceIndex]
+                        val keysBefore = rowKeys.subList(0, spaceIndex)
+                        val leftSpace = spaceKey.copy(primaryText = " ", weight = 2.2f, testTag = "key_split_space_left")
                         keysBefore.forEach { key ->
                             KeyCap(
                                 key = key,
@@ -1085,16 +1159,64 @@ private fun TabletSplitKeyboardRows(
                             onKeyClick = onKeyClick,
                             onKeyLongClick = onKeyLongClick
                         )
+                    } else {
+                        val mid = (rowKeys.size + 1) / 2
+                        val leftKeys = rowKeys.take(mid)
+                        leftKeys.forEach { key ->
+                            KeyCap(
+                                key = key,
+                                colors = colors,
+                                heightDp = calculatedHeightDp,
+                                exactHeightDp = exactHeightDp,
+                                characterFontSize = calculatedFontSize,
+                                altCharacterFontSize = calculatedAltFontSize,
+                                horizontalPaddingDp = keyHorizontalPadding,
+                                verticalPaddingDp = keyVerticalPadding,
+                                cornerRadiusDp = keyCornerRadius,
+                                holdForSymbols = holdForSymbolsEnabled,
+                                onKeyClick = onKeyClick,
+                                onKeyLongClick = onKeyLongClick
+                            )
+                        }
                     }
+                }
+            }
+        }
 
-                    // Middle thumb space gap
-                    Spacer(modifier = Modifier.width(gapWidthDp))
+        // Middle 2-column tool grid
+        SplitMiddleToolGrid(
+            colors = colors,
+            isTablet = isTablet,
+            widthDp = gapWidthDp,
+            heightDp = middleHeightDp,
+            isLaptopBarVisible = isLaptopBarVisible,
+            isExtendedPcActive = isExtendedPcActive,
+            isVoiceTypeActive = isVoiceTypeActive,
+            allowSplitMode = allowSplitMode,
+            allowHalfMode = allowHalfMode,
+            onCycleTabletLayout = onCycleTabletLayout,
+            onToggleLaptopBar = onToggleLaptopBar,
+            onToggleExtendedPcKeys = onToggleExtendedPcKeys,
+            onPasteCopiedContent = onPasteCopiedContent,
+            onOpenClipboard = onOpenClipboard,
+            onTriggerVoiceType = onTriggerVoiceType,
+            onOpenSettings = onOpenSettings
+        )
 
-                    // Right half
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+        // Right key pane
+        Column(modifier = Modifier.weight(1f)) {
+            rows.forEach { rowKeys ->
+                val spaceIndex = rowKeys.indexOfFirst { it.action is KeyAction.Space }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = rowVerticalPadding),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (spaceIndex != -1) {
+                        val spaceKey = rowKeys[spaceIndex]
+                        val keysAfter = rowKeys.subList(spaceIndex + 1, rowKeys.size)
+                        val rightSpace = spaceKey.copy(primaryText = " ", weight = 2.2f, testTag = "key_split_space_right")
                         KeyCap(
                             key = rightSpace,
                             colors = colors,
@@ -1125,48 +1247,9 @@ private fun TabletSplitKeyboardRows(
                                 onKeyLongClick = onKeyLongClick
                             )
                         }
-                    }
-                }
-            } else {
-                // Regular letter/symbol rows: split into left half and right half with middle gap
-                val mid = (rowKeys.size + 1) / 2
-                val leftKeys = rowKeys.take(mid)
-                val rightKeys = rowKeys.drop(mid)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = rowVerticalPadding),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        leftKeys.forEach { key ->
-                            KeyCap(
-                                key = key,
-                                colors = colors,
-                                heightDp = calculatedHeightDp,
-                                exactHeightDp = exactHeightDp,
-                                characterFontSize = calculatedFontSize,
-                                altCharacterFontSize = calculatedAltFontSize,
-                                horizontalPaddingDp = keyHorizontalPadding,
-                                verticalPaddingDp = keyVerticalPadding,
-                                cornerRadiusDp = keyCornerRadius,
-                                holdForSymbols = holdForSymbolsEnabled,
-                                onKeyClick = onKeyClick,
-                                onKeyLongClick = onKeyLongClick
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(gapWidthDp))
-
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    } else {
+                        val mid = (rowKeys.size + 1) / 2
+                        val rightKeys = rowKeys.drop(mid)
                         rightKeys.forEach { key ->
                             KeyCap(
                                 key = key,
@@ -1183,6 +1266,171 @@ private fun TabletSplitKeyboardRows(
                                 onKeyLongClick = onKeyLongClick
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class SplitMiddleToolItem(
+    val icon: ImageVector,
+    val contentDescription: String,
+    val testTag: String,
+    val isActive: Boolean = false,
+    val activeTint: Color? = null,
+    val defaultTint: Color? = null,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun SplitMiddleToolGrid(
+    colors: KeyboardColors,
+    isTablet: Boolean,
+    widthDp: Dp,
+    heightDp: Dp,
+    isLaptopBarVisible: Boolean,
+    isExtendedPcActive: Boolean,
+    isVoiceTypeActive: Boolean,
+    allowSplitMode: Boolean,
+    allowHalfMode: Boolean,
+    onCycleTabletLayout: () -> Unit,
+    onToggleLaptopBar: () -> Unit,
+    onToggleExtendedPcKeys: () -> Unit,
+    onPasteCopiedContent: () -> Unit,
+    onOpenClipboard: () -> Unit,
+    onTriggerVoiceType: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val toolItems = buildList {
+        if (allowSplitMode || allowHalfMode) {
+            add(
+                SplitMiddleToolItem(
+                    icon = Icons.Default.CallSplit,
+                    contentDescription = if (allowHalfMode) "Layout Mode: Split (Tap for Half-Size)" else "Layout Mode: Split (Tap for Standard)",
+                    testTag = "btn_tablet_layout_cycle",
+                    isActive = true,
+                    activeTint = colors.laptopKeyActiveTextColor,
+                    onClick = onCycleTabletLayout
+                )
+            )
+        }
+        if (isLaptopBarVisible) {
+            add(
+                SplitMiddleToolItem(
+                    icon = Icons.Default.Keyboard,
+                    contentDescription = "Toggle Laptop Keys Bar",
+                    testTag = "btn_trigger_laptop_keys",
+                    isActive = true,
+                    activeTint = colors.laptopKeyActiveTextColor,
+                    onClick = onToggleLaptopBar
+                )
+            )
+        }
+        add(
+            SplitMiddleToolItem(
+                icon = Icons.Default.Laptop,
+                contentDescription = "Complete Laptop Keyboard Layout",
+                testTag = "btn_extended_pc_drawer",
+                isActive = isExtendedPcActive,
+                activeTint = colors.laptopKeyActiveTextColor,
+                onClick = onToggleExtendedPcKeys
+            )
+        )
+        add(
+            SplitMiddleToolItem(
+                icon = Icons.Default.ContentPasteGo,
+                contentDescription = "Paste Currently Copied Content",
+                testTag = "btn_toolbar_paste",
+                defaultTint = colors.enterKeyBackground,
+                onClick = onPasteCopiedContent
+            )
+        )
+        add(
+            SplitMiddleToolItem(
+                icon = Icons.Default.ContentPaste,
+                contentDescription = "Clipboard Manager",
+                testTag = "btn_toolbar_clipboard",
+                onClick = onOpenClipboard
+            )
+        )
+        add(
+            SplitMiddleToolItem(
+                icon = Icons.Default.Mic,
+                contentDescription = "Voice Typing",
+                testTag = "btn_toolbar_voice_type",
+                isActive = isVoiceTypeActive,
+                activeTint = colors.enterKeyBackground,
+                onClick = onTriggerVoiceType
+            )
+        )
+        add(
+            SplitMiddleToolItem(
+                icon = Icons.Default.Settings,
+                contentDescription = "Settings",
+                testTag = "btn_toolbar_settings",
+                onClick = onOpenSettings
+            )
+        )
+    }
+
+    val iconSize = if (isTablet) 22.dp else 18.dp
+    val toolRows = toolItems.chunked(2)
+
+    Box(
+        modifier = Modifier
+            .width(widthDp)
+            .height(heightDp)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("split_middle_toolbar"),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 128.dp)
+                .fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            toolRows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    rowItems.forEach { item ->
+                        val bg = if (item.isActive) {
+                            colors.laptopKeyActiveBackground
+                        } else {
+                            colors.functionKeyBackground.copy(alpha = 0.65f)
+                        }
+                        val tint = if (item.isActive) {
+                            item.activeTint ?: colors.laptopKeyActiveTextColor
+                        } else {
+                            item.defaultTint ?: colors.toolbarIconTint
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bg)
+                                .clickable(onClick = item.onClick)
+                                .testTag(item.testTag),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.contentDescription,
+                                tint = tint,
+                                modifier = Modifier.size(iconSize)
+                            )
+                        }
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }

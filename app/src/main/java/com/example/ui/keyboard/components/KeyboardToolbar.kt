@@ -44,6 +44,8 @@ fun KeyboardToolbar(
     isTablet: Boolean = false,
     tabletSplitActive: Boolean = false,
     tabletHalfSizeActive: Boolean = false,
+    allowSplitMode: Boolean = true,
+    allowHalfMode: Boolean = true,
     onCycleTabletLayout: () -> Unit = {},
     onToggleLaptopBar: () -> Unit,
     onToggleExtendedPcKeys: () -> Unit,
@@ -67,29 +69,37 @@ fun KeyboardToolbar(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 3-stage layout cycle button: Standard -> Split -> Half-Size -> Standard
-        val (tabletIcon, tabletDesc) = when {
-            tabletHalfSizeActive -> Pair(Icons.Default.PhoneAndroid, "Layout Mode: Half-Size (Tap for Standard)")
-            tabletSplitActive -> Pair(Icons.Default.CallSplit, "Layout Mode: Split (Tap for Half-Size)")
-            else -> Pair(Icons.Default.VerticalSplit, "Layout Mode: Standard (Tap for Split)")
-        }
-        val isCustomTabletActive = tabletSplitActive || tabletHalfSizeActive
+        // Layout cycle button: cycles through Standard and enabled Split / Half-Size options
+        if (allowSplitMode || allowHalfMode) {
+            val (tabletIcon, tabletDesc) = when {
+                tabletHalfSizeActive -> Pair(Icons.Default.PhoneAndroid, "Layout Mode: Half-Size (Tap for Standard)")
+                tabletSplitActive -> Pair(
+                    Icons.Default.CallSplit,
+                    if (allowHalfMode) "Layout Mode: Split (Tap for Half-Size)" else "Layout Mode: Split (Tap for Standard)"
+                )
+                else -> Pair(
+                    Icons.Default.VerticalSplit,
+                    if (allowSplitMode) "Layout Mode: Standard (Tap for Split)" else "Layout Mode: Standard (Tap for Half-Size)"
+                )
+            }
+            val isCustomTabletActive = tabletSplitActive || tabletHalfSizeActive
 
-        Box(
-            modifier = Modifier
-                .size(btnSize)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (isCustomTabletActive) colors.laptopKeyActiveBackground else Color.Transparent)
-                .clickable(onClick = onCycleTabletLayout)
-                .testTag("btn_tablet_layout_cycle"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = tabletIcon,
-                contentDescription = tabletDesc,
-                tint = if (isCustomTabletActive) colors.laptopKeyActiveTextColor else colors.toolbarIconTint,
-                modifier = Modifier.size(iconSize)
-            )
+            Box(
+                modifier = Modifier
+                    .size(btnSize)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isCustomTabletActive) colors.laptopKeyActiveBackground else Color.Transparent)
+                    .clickable(onClick = onCycleTabletLayout)
+                    .testTag("btn_tablet_layout_cycle"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = tabletIcon,
+                    contentDescription = tabletDesc,
+                    tint = if (isCustomTabletActive) colors.laptopKeyActiveTextColor else colors.toolbarIconTint,
+                    modifier = Modifier.size(iconSize)
+                )
+            }
         }
         // 1. Laptop top shortcut bar switch button (when toggled off, do not show its icon)
         if (isLaptopBarVisible) {

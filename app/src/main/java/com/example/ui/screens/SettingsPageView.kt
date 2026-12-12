@@ -915,6 +915,33 @@ fun SettingsPageView(
                             colors = colors,
                             testTag = "page_switch_hide_physical_keyboard"
                         )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val allowSplitMode by settingsKeyboardPrefs.allowSplitMode.collectAsState()
+                        val allowHalfMode by settingsKeyboardPrefs.allowHalfMode.collectAsState()
+
+                        SettingsPageToggle(
+                            icon = Icons.Default.Devices,
+                            title = "Split Keyboard Option",
+                            subtitle = "Include Split layout when switching via the toolbar icon",
+                            checked = allowSplitMode,
+                            onCheckedChange = { settingsKeyboardPrefs.setAllowSplitMode(it) },
+                            colors = colors,
+                            testTag = "page_switch_allow_split_mode"
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        SettingsPageToggle(
+                            icon = Icons.Default.Keyboard,
+                            title = "Half Keyboard Option",
+                            subtitle = "Include Half-size layout when switching via the toolbar icon",
+                            checked = allowHalfMode,
+                            onCheckedChange = { settingsKeyboardPrefs.setAllowHalfMode(it) },
+                            colors = colors,
+                            testTag = "page_switch_allow_half_mode"
+                        )
                     }
                 }
 

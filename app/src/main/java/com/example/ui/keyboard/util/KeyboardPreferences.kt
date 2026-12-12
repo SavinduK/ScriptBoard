@@ -115,6 +115,13 @@ class KeyboardPreferences(context: Context) {
     private val _tabletKeyboardScale = MutableStateFlow(prefs.getFloat(KEY_TABLET_KEYBOARD_SCALE, 1.0f))
     val tabletKeyboardScale: StateFlow<Float> = _tabletKeyboardScale.asStateFlow()
 
+    // Whether Split and Half-Size modes are enabled in the layout cycle icon
+    private val _allowSplitMode = MutableStateFlow(prefs.getBoolean(KEY_ALLOW_SPLIT_MODE, true))
+    val allowSplitMode: StateFlow<Boolean> = _allowSplitMode.asStateFlow()
+
+    private val _allowHalfMode = MutableStateFlow(prefs.getBoolean(KEY_ALLOW_HALF_MODE, true))
+    val allowHalfMode: StateFlow<Boolean> = _allowHalfMode.asStateFlow()
+
     // Tablet Split Keyboard Mode (Keys on left and right, middle spaces)
     private val _tabletSplitEnabled = MutableStateFlow(prefs.getBoolean(KEY_TABLET_SPLIT_ENABLED, false))
     val tabletSplitEnabled: StateFlow<Boolean> = _tabletSplitEnabled.asStateFlow()
@@ -259,6 +266,22 @@ class KeyboardPreferences(context: Context) {
         prefs.edit().putFloat(KEY_TABLET_KEYBOARD_SCALE, clamped).apply()
     }
 
+    fun setAllowSplitMode(enabled: Boolean) {
+        _allowSplitMode.value = enabled
+        prefs.edit().putBoolean(KEY_ALLOW_SPLIT_MODE, enabled).apply()
+        if (!enabled && _tabletSplitEnabled.value) {
+            setTabletSplitEnabled(false)
+        }
+    }
+
+    fun setAllowHalfMode(enabled: Boolean) {
+        _allowHalfMode.value = enabled
+        prefs.edit().putBoolean(KEY_ALLOW_HALF_MODE, enabled).apply()
+        if (!enabled && _tabletHalfSizeEnabled.value) {
+            setTabletHalfSizeEnabled(false)
+        }
+    }
+
     fun setTabletSplitEnabled(enabled: Boolean) {
         _tabletSplitEnabled.value = enabled
         prefs.edit().putBoolean(KEY_TABLET_SPLIT_ENABLED, enabled).apply()
@@ -301,22 +324,31 @@ class KeyboardPreferences(context: Context) {
     }
 
     /**
-     * Cycles through the 3 tablet keyboard layout stages:
-     * 1. Standard full layout
-     * 2. Split keyboard mode
-     * 3. Half-size keyboard mode
+     * Cycles through Standard and whichever layout modes (Split, Half-Size) are enabled in settings.
      */
     fun cycleTabletLayoutStage(): String {
         return if (!_tabletSplitEnabled.value && !_tabletHalfSizeEnabled.value) {
-            // Stage 1 -> 2: Enable Split mode
-            setTabletSplitEnabled(true)
-            "split"
+            when {
+                _allowSplitMode.value -> {
+                    setTabletSplitEnabled(true)
+                    "split"
+                }
+                _allowHalfMode.value -> {
+                    setTabletHalfSizeEnabled(true)
+                    "half"
+                }
+                else -> "standard"
+            }
         } else if (_tabletSplitEnabled.value) {
-            // Stage 2 -> 3: Enable Half-size mode
-            setTabletHalfSizeEnabled(true)
-            "half"
+            if (_allowHalfMode.value) {
+                setTabletHalfSizeEnabled(true)
+                "half"
+            } else {
+                setTabletSplitEnabled(false)
+                setTabletHalfSizeEnabled(false)
+                "standard"
+            }
         } else {
-            // Stage 3 -> 1: Return to Standard full layout
             setTabletSplitEnabled(false)
             setTabletHalfSizeEnabled(false)
             "standard"
@@ -551,6 +583,8 @@ class KeyboardPreferences(context: Context) {
         map["keyFontSize"] = _keyFontSize.value.toDouble()
         map["altKeyFontSize"] = _altKeyFontSize.value.toDouble()
         map["tabletKeyboardScale"] = _tabletKeyboardScale.value.toDouble()
+        map["allowSplitMode"] = _allowSplitMode.value
+        map["allowHalfMode"] = _allowHalfMode.value
         map["tabletSplitEnabled"] = _tabletSplitEnabled.value
         map["tabletHalfSizeEnabled"] = _tabletHalfSizeEnabled.value
         map["tabletHalfSide"] = _tabletHalfSide.value
@@ -636,6 +670,14 @@ class KeyboardPreferences(context: Context) {
             val f = it.toFloat()
             _tabletKeyboardScale.value = f
             editor.putFloat(KEY_TABLET_KEYBOARD_SCALE, f)
+        }
+        (map["allowSplitMode"] as? Boolean)?.let {
+            _allowSplitMode.value = it
+            editor.putBoolean(KEY_ALLOW_SPLIT_MODE, it)
+        }
+        (map["allowHalfMode"] as? Boolean)?.let {
+            _allowHalfMode.value = it
+            editor.putBoolean(KEY_ALLOW_HALF_MODE, it)
         }
         (map["tabletSplitEnabled"] as? Boolean)?.let {
             _tabletSplitEnabled.value = it
@@ -723,6 +765,8 @@ class KeyboardPreferences(context: Context) {
         private const val KEY_LOCAL_SHARED_SECRET = "local_shared_secret"
         private const val KEY_PERSISTENT_SYNC_SERVICE = "persistent_sync_service"
         private const val KEY_TABLET_KEYBOARD_SCALE = "tablet_keyboard_scale"
+        private const val KEY_ALLOW_SPLIT_MODE = "allow_split_mode"
+        private const val KEY_ALLOW_HALF_MODE = "allow_half_mode"
         private const val KEY_TABLET_SPLIT_ENABLED = "tablet_split_enabled"
         private const val KEY_TABLET_HALF_SIZE_ENABLED = "tablet_half_size_enabled"
         private const val KEY_TABLET_HALF_SIDE = "tablet_half_side"
